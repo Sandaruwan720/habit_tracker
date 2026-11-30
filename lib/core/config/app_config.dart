@@ -26,4 +26,11 @@ class AppConfig {
 
   /// SharedPreferences key storing the last successful sync cursor (ISO-8601)
   static const String syncCursorKey = 'habitflow_sync_cursor';
+
+  // ---------------------------------------------------------------------------
+  // Debug Administrative Test Account (used only in kDebugMode)
+  // ---------------------------------------------------------------------------
+
+  static const String adminTestEmail = 'admin@habitflow.app';
+  static const String adminTestPassword = 'AdminTest@1234';
 }

@@ -1,7 +1,11 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../core/config/app_config.dart';
 import '../controllers/login_controller.dart';
 import '../screens/register_screen.dart';
 import 'glass_text_field.dart';
@@ -34,6 +38,19 @@ class _LoginFormState extends State<LoginForm> {
   final _passwordFocus = FocusNode();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final saved =
+          await context.read<LoginController>().loadRememberedEmail();
+      if (saved != null && _emailController.text.isEmpty && mounted) {
+        _emailController.text = saved;
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
@@ -49,8 +66,128 @@ class _LoginFormState extends State<LoginForm> {
       _passwordController.text,
     );
     if (controller.isSuccess && mounted) {
+      TextInput.finishAutofillContext(shouldSave: true);
       widget.onNavigateToDashboard?.call();
     }
+  }
+
+  Future<void> _showForgotPasswordDialog(BuildContext context) async {
+    final resetController =
+        TextEditingController(text: _emailController.text.trim());
+    String? dialogError;
+    bool sending = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF1E293B),
+          title: Text(
+            'Reset Password',
+            style: GoogleFonts.plusJakartaSans(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Enter your email address to receive a password reset link.',
+                style: GoogleFonts.plusJakartaSans(
+                  color: const Color(0xFF94A3B8),
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: resetController,
+                keyboardType: TextInputType.emailAddress,
+                style: GoogleFonts.plusJakartaSans(color: Colors.white),
+                decoration: InputDecoration(
+                  hintText: 'you@example.com',
+                  hintStyle: const TextStyle(color: Color(0xFF64748B)),
+                  filled: true,
+                  fillColor: const Color(0xFF0F172A),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFF334155)),
+                  ),
+                ),
+              ),
+              if (dialogError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  dialogError!,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: const Color(0xFFEF4444),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: sending ? null : () => Navigator.of(ctx).pop(),
+              child: Text(
+                'Cancel',
+                style: GoogleFonts.plusJakartaSans(
+                  color: const Color(0xFF94A3B8),
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: sending
+                  ? null
+                  : () async {
+                      final email = resetController.text.trim();
+                      if (email.isEmpty || !email.contains('@')) {
+                        setDialogState(() {
+                          dialogError = 'Please enter a valid email address.';
+                        });
+                        return;
+                      }
+                      setDialogState(() {
+                        sending = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await Supabase.instance.client.auth
+                            .resetPasswordForEmail(email);
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Password reset link sent to $email',
+                              ),
+                              backgroundColor: const Color(0xFF22C55E),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setDialogState(() {
+                          sending = false;
+                          dialogError =
+                              'Failed to send reset link. Please try again.';
+                        });
+                      }
+                    },
+              child: Text(
+                sending ? 'Sending...' : 'Send Link',
+                style: GoogleFonts.plusJakartaSans(
+                  color: const Color(0xFF22C55E),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    resetController.dispose();
   }
 
   @override
@@ -64,8 +201,9 @@ class _LoginFormState extends State<LoginForm> {
           });
         }
 
-        return Form(
-          key: _formKey,
+        return AutofillGroup(
+          child: Form(
+            key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -153,9 +291,7 @@ class _LoginFormState extends State<LoginForm> {
                   // Forgot password
                   _HoverTextButton(
                     label: 'Forgot password?',
-                    onTap: () {
-                      // TODO: Navigate to forgot password
-                    },
+                    onTap: () => _showForgotPasswordDialog(context),
                   ),
                 ],
               )
@@ -196,6 +332,39 @@ class _LoginFormState extends State<LoginForm> {
                           ),
                         ),
                       ),
+                      if (controller.needsEmailConfirmation &&
+                          _emailController.text.trim().isNotEmpty)
+                        TextButton(
+                          onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final email = _emailController.text.trim();
+                            final sent =
+                                await controller.resendConfirmation(email);
+                            if (sent && mounted) {
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Confirmation email resent to $email',
+                                  ),
+                                  backgroundColor: const Color(0xFF22C55E),
+                                ),
+                              );
+                            }
+                          },
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            'Resend',
+                            style: GoogleFonts.plusJakartaSans(
+                              color: const Color(0xFF818CF8),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 )
@@ -249,8 +418,51 @@ class _LoginFormState extends State<LoginForm> {
               )
                   .animate()
                   .fadeIn(duration: 500.ms, delay: 950.ms),
+
+              // ── Debug Admin Test Login (only visible in debug builds) ──────
+              if (kDebugMode) ...[
+                const SizedBox(height: 18),
+                OutlinedButton.icon(
+                  onPressed: controller.isLoading
+                      ? null
+                      : () async {
+                          await controller.signInAsAdmin();
+                          if (controller.isSuccess && mounted) {
+                            widget.onNavigateToDashboard?.call();
+                          }
+                        },
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    side: BorderSide(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.5),
+                    ),
+                    backgroundColor:
+                        const Color(0xFF6366F1).withValues(alpha: 0.08),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.admin_panel_settings_outlined,
+                    color: Color(0xFF818CF8),
+                    size: 18,
+                  ),
+                  label: Text(
+                    'Admin Test Login (${AppConfig.adminTestEmail})',
+                    style: GoogleFonts.plusJakartaSans(
+                      color: const Color(0xFFC7D2FE),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
+        ),
         );
       },
     );

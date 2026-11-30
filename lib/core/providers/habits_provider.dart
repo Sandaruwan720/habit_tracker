@@ -10,7 +10,7 @@ enum HabitsStatus { idle, loading, loaded, error }
 /// Central state management for all habit + log data.
 /// Provided at the top of the widget tree via [ChangeNotifierProvider].
 class HabitsProvider extends ChangeNotifier {
-  HabitsProvider() {
+  HabitsProvider({Future<void> Function()? onSync}) : _onSync = onSync {
     _repo = HabitsRepositoryImpl(
       local: HabitsLocalDatasource(),
       remote: HabitsRemoteDatasource(),
@@ -18,6 +18,7 @@ class HabitsProvider extends ChangeNotifier {
   }
 
   late final HabitsRepositoryImpl _repo;
+  final Future<void> Function()? _onSync;
 
   // ── State ───────────────────────────────────────────────────────────────────
 
@@ -64,6 +65,8 @@ class HabitsProvider extends ChangeNotifier {
     _setLoading();
     try {
       final userId = _userId;
+      // Sync with Supabase first (push pending + pull latest) when online.
+      await _syncSilently();
       _habits = await _repo.getHabits(userId);
       await _loadTodayLogs();
       _setLoaded();
@@ -110,6 +113,7 @@ class HabitsProvider extends ChangeNotifier {
     final created = await _repo.createHabit(entity);
     _habits = [..._habits, created];
     notifyListeners();
+    _syncSilently();
   }
 
   // ── Update ──────────────────────────────────────────────────────────────────
@@ -118,6 +122,7 @@ class HabitsProvider extends ChangeNotifier {
     final updated = await _repo.updateHabit(habit);
     _habits = _habits.map((h) => h.id == updated.id ? updated : h).toList();
     notifyListeners();
+    _syncSilently();
   }
 
   // ── Delete ──────────────────────────────────────────────────────────────────
@@ -127,6 +132,7 @@ class HabitsProvider extends ChangeNotifier {
     _habits = _habits.where((h) => h.id != habitId).toList();
     _todayLogs.remove(habitId);
     notifyListeners();
+    _syncSilently();
   }
 
   // ── Toggle completion (today) ───────────────────────────────────────────────
@@ -153,6 +159,15 @@ class HabitsProvider extends ChangeNotifier {
       _todayLogs[habitId] = [...(_todayLogs[habitId] ?? []), created];
     }
     notifyListeners();
+    _syncSilently();
+  }
+
+  Future<void> _syncSilently() async {
+    try {
+      await _onSync?.call();
+    } catch (_) {
+      // Offline or transient error — periodic SyncManager will retry.
+    }
   }
 
   // ── State helpers ────────────────────────────────────────────────────────────

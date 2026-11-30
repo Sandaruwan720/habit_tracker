@@ -59,15 +59,12 @@ class HabitTrackerApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) => HabitsProvider(),
+      create: (_) => HabitsProvider(onSync: () => syncManager.syncNow()),
       child: MaterialApp(
         title: 'HabitFlow',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.dark,
         home: const _AuthGate(),
-        routes: {
-          '/home': (_) => const AppShell(),
-        },
       ),
     );
   }

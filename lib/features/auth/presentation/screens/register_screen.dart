@@ -202,13 +202,52 @@ class _RegisterFormState extends State<_RegisterForm> {
 
   Future<void> _submit(RegisterController controller) async {
     if (!_formKey.currentState!.validate()) return;
+    final email = _emailController.text.trim();
     await controller.signUp(
-      _emailController.text.trim(),
+      email,
       _passwordController.text,
     );
-    if (controller.isSuccess && mounted) {
-      // Email confirm is OFF in Supabase — navigate directly to app
-      Navigator.of(context).pushNamedAndRemoveUntil('/home', (_) => false);
+    if (!controller.isSuccess || !mounted) return;
+
+    if (controller.needsEmailConfirmation) {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF1E293B),
+          title: Text(
+            'Check Your Email',
+            style: GoogleFonts.plusJakartaSans(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          content: Text(
+            'We sent a confirmation link to $email. Please confirm your email before signing in.',
+            style: GoogleFonts.plusJakartaSans(
+              color: const Color(0xFF94A3B8),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(
+                'OK',
+                style: GoogleFonts.plusJakartaSans(
+                  color: const Color(0xFF818CF8),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } else {
+      // Session already active — pop back to _AuthGate which shows AppShell.
+      Navigator.of(context).popUntil((route) => route.isFirst);
     }
   }
 

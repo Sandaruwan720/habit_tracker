@@ -69,9 +69,10 @@ class SyncManager {
   // ---------------------------------------------------------------------------
 
   Future<void> _runSync() async {
-    // Skip sync if user is not authenticated
+    // Skip sync if user is not authenticated or offline
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) return;
+    if (!await connectivity.isConnected()) return;
     if (_isSyncing) return;
     _isSyncing = true;
     try {

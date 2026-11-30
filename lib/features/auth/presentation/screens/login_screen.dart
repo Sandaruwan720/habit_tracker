@@ -7,7 +7,6 @@ import '../widgets/curved_background_painter.dart';
 import '../widgets/hero_illustration.dart';
 import '../widgets/login_form.dart';
 import '../widgets/login_header.dart';
-import '../../../../pages/app_shell.dart';
 
 /// Root login screen widget.
 ///
@@ -39,15 +38,11 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _navigateToDashboard() {
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) => FadeTransition(
-          opacity: animation,
-          child: const AppShell(),
-        ),
-        transitionDuration: const Duration(milliseconds: 500),
-      ),
-    );
+    // _AuthGate listens to onAuthStateChange and automatically swaps
+    // LoginScreen -> AppShell. Just ensure we're at the root route.
+    if (mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
   }
 
   @override
