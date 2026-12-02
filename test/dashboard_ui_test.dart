@@ -1,0 +1,349 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:habit_tracker/core/database/sync_manager.dart';
+import 'package:habit_tracker/core/providers/habits_provider.dart';
+import 'package:habit_tracker/core/providers/tasks_provider.dart';
+import 'package:habit_tracker/features/habits/domain/entities/habit_entity.dart';
+import 'package:habit_tracker/features/habits/domain/repositories/habits_repository.dart';
+import 'package:habit_tracker/features/tasks/domain/entities/task_entity.dart';
+import 'package:habit_tracker/features/tasks/domain/repositories/tasks_repository.dart';
+import 'package:habit_tracker/pages/dashboard_page.dart';
+import 'package:habit_tracker/theme/app_theme.dart';
+import 'package:habit_tracker/widgets/dashboard/dashboard_empty_state.dart';
+import 'package:habit_tracker/widgets/dashboard/dashboard_loading_skeleton.dart';
+import 'package:provider/provider.dart';
+
+class _InMemoryHabitsRepo implements HabitsRepository {
+  _InMemoryHabitsRepo({
+    List<HabitEntity>? initialHabits,
+    this.throwOnLoad = false,
+  }) : _habits = List.of(initialHabits ?? const []);
+
+  final List<HabitEntity> _habits;
+  final List<HabitLogEntity> _logs = [];
+  final bool throwOnLoad;
+  int _seq = 1;
+
+  @override
+  Future<HabitEntity> createHabit(HabitEntity habit) async {
+    final created = habit.copyWith(id: 'h-${_seq++}');
+    _habits.add(created);
+    return created;
+  }
+
+  @override
+  Future<void> deleteHabit(String habitId) async {
+    _habits.removeWhere((h) => h.id == habitId);
+  }
+
+  @override
+  Future<void> deleteLog(String logId) async {
+    _logs.removeWhere((l) => l.id == logId);
+  }
+
+  @override
+  Future<List<HabitEntity>> getHabits(String userId) async {
+    if (throwOnLoad) throw Exception('Database error');
+    return List.of(_habits);
+  }
+
+  @override
+  Future<List<HabitLogEntity>> getLogs(
+    String habitId, {
+    DateTime? from,
+    DateTime? to,
+  }) async =>
+      _logs.where((l) => l.habitId == habitId).toList();
+
+  @override
+  Future<List<HabitLogEntity>> getUserLogs(
+    String userId, {
+    DateTime? from,
+    DateTime? to,
+  }) async =>
+      List.of(_logs);
+
+  @override
+  Future<HabitLogEntity> logCompletion(HabitLogEntity log) async {
+    final created = HabitLogEntity(
+      id: 'log-${_seq++}',
+      habitId: log.habitId,
+      userId: log.userId,
+      completedAt: log.completedAt,
+      note: log.note,
+      updatedAt: log.updatedAt,
+    );
+    _logs.add(created);
+    return created;
+  }
+
+  @override
+  Future<void> syncAll() async {}
+
+  @override
+  Future<HabitEntity> updateHabit(HabitEntity habit) async => habit;
+}
+
+class _InMemoryTasksRepo implements TasksRepository {
+  _InMemoryTasksRepo({List<TaskEntity>? initialTasks})
+      : _tasks = List.of(initialTasks ?? const []);
+
+  final List<TaskEntity> _tasks;
+  int _seq = 1;
+
+  @override
+  Future<TaskEntity> createTask(TaskEntity task) async {
+    final created = task.copyWith(id: 't-${_seq++}');
+    _tasks.add(created);
+    return created;
+  }
+
+  @override
+  Future<void> deleteTask(String taskId) async {
+    _tasks.removeWhere((t) => t.id == taskId);
+  }
+
+  @override
+  Future<List<TaskEntity>> getTasks(String userId) async => List.of(_tasks);
+
+  @override
+  Future<TaskEntity> updateTask(TaskEntity task) async {
+    final idx = _tasks.indexWhere((t) => t.id == task.id);
+    if (idx != -1) _tasks[idx] = task;
+    return task;
+  }
+}
+
+Widget _wrapDashboard({
+  required HabitsProvider habitsProvider,
+  required TasksProvider tasksProvider,
+  ValueNotifier<SyncUiState>? syncNotifier,
+  ThemeData? theme,
+}) {
+  return MultiProvider(
+    providers: [
+      ChangeNotifierProvider<HabitsProvider>.value(value: habitsProvider),
+      ChangeNotifierProvider<TasksProvider>.value(value: tasksProvider),
+    ],
+    child: MaterialApp(
+      theme: theme ?? AppTheme.dark,
+      home: MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: DashboardPage(
+          userName: 'Sandaruwan',
+          syncListenable: syncNotifier,
+        ),
+      ),
+    ),
+  );
+}
+
+void main() {
+  testWidgets('Dashboard renders first-use empty state when no habits or tasks',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final habitsProvider = HabitsProvider(
+      repository: _InMemoryHabitsRepo(),
+      userIdProvider: () => 'u1',
+    );
+    final tasksProvider = TasksProvider(
+      repository: _InMemoryTasksRepo(),
+      userIdProvider: () => 'u1',
+    );
+
+    await tester.pumpWidget(_wrapDashboard(
+      habitsProvider: habitsProvider,
+      tasksProvider: tasksProvider,
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DashboardEmptyState), findsOneWidget);
+    expect(find.text('Start Your Daily Routine'), findsOneWidget);
+    expect(find.text('Create First Habit'), findsOneWidget);
+    expect(find.text('Add Daily Task'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Dashboard renders populated habits, tasks, offline banner, and chart summary',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1366, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    final habitsRepo = _InMemoryHabitsRepo(initialHabits: [
+      HabitEntity(
+        id: 'h1',
+        userId: 'u1',
+        name: 'Drink Water',
+        frequency: 'daily',
+        targetCount: 3,
+        icon: 'water',
+        createdAt: now.subtract(const Duration(days: 2)),
+        updatedAt: now,
+      ),
+    ]);
+    final tasksRepo = _InMemoryTasksRepo(initialTasks: [
+      TaskEntity(
+        id: 't1',
+        userId: 'u1',
+        title: 'Submit sprint report',
+        priority: 3,
+        dueOn: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ]);
+
+    final habitsProvider = HabitsProvider(
+      repository: habitsRepo,
+      userIdProvider: () => 'u1',
+    );
+    final tasksProvider = TasksProvider(
+      repository: tasksRepo,
+      userIdProvider: () => 'u1',
+    );
+
+    await habitsProvider.loadHabits();
+    await tasksProvider.loadTasks();
+
+    final syncNotifier = ValueNotifier(
+      const SyncUiState(health: SyncHealth.offline),
+    );
+    addTearDown(syncNotifier.dispose);
+
+    await tester.pumpWidget(_wrapDashboard(
+      habitsProvider: habitsProvider,
+      tasksProvider: tasksProvider,
+      syncNotifier: syncNotifier,
+      theme: AppTheme.light,
+    ));
+    await tester.pumpAndSettle();
+
+    // Offline banner is visible
+    expect(find.textContaining('Offline with cached data'), findsOneWidget);
+
+    // Separate denominators KPI cards
+    expect(find.text("Today's Habits"), findsWidgets);
+    expect(find.text('Tasks Today'), findsOneWidget);
+    expect(find.text('0 / 1'), findsOneWidget);
+
+    // Habit & Task rows
+    expect(find.text('Drink Water'), findsWidgets);
+    expect(find.text('Target: 3'), findsOneWidget);
+    expect(find.text('Submit sprint report'), findsOneWidget);
+
+    // Skip habit action shows Skipped status & Undo snackbar
+    final skipBtn = find.byTooltip('Skip today');
+    await tester.ensureVisible(skipBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(skipBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Skipped'), findsWidgets);
+    expect(find.text('Undo'), findsOneWidget);
+
+    // Toggle accessible weekly table summary
+    final tableSummaryBtn = find.byTooltip('Show table summary').first;
+    await tester.ensureVisible(tableSummaryBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(tableSummaryBtn);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('of 1 habits'), findsWidgets);
+  });
+
+  testWidgets('Dashboard supports narrow mobile width and 200% text scaling',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    final habitsProvider = HabitsProvider(
+      repository: _InMemoryHabitsRepo(initialHabits: [
+        HabitEntity(
+          id: 'h1',
+          userId: 'u1',
+          name: 'Morning Run',
+          frequency: 'daily',
+          targetCount: 1,
+          icon: 'run',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ]),
+      userIdProvider: () => 'u1',
+    );
+    final tasksProvider = TasksProvider(
+      repository: _InMemoryTasksRepo(initialTasks: [
+        TaskEntity(
+          id: 't1',
+          userId: 'u1',
+          title: 'Review goals',
+          priority: 2,
+          dueOn: now,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ]),
+      userIdProvider: () => 'u1',
+    );
+
+    await habitsProvider.loadHabits();
+    await tasksProvider.loadTasks();
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<HabitsProvider>.value(value: habitsProvider),
+          ChangeNotifierProvider<TasksProvider>.value(value: tasksProvider),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(412, 915),
+              disableAnimations: true,
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: const DashboardPage(userName: 'Sandaruwan'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Morning Run'), findsWidgets);
+    expect(find.text('Review goals'), findsOneWidget);
+  });
+
+  testWidgets('Dashboard renders error state with retry and loading skeleton',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final habitsProvider = HabitsProvider(
+      repository: _InMemoryHabitsRepo(throwOnLoad: true),
+      userIdProvider: () => 'u1',
+    );
+    final tasksProvider = TasksProvider(
+      repository: _InMemoryTasksRepo(),
+      userIdProvider: () => 'u1',
+    );
+
+    await habitsProvider.loadHabits();
+
+    await tester.pumpWidget(_wrapDashboard(
+      habitsProvider: habitsProvider,
+      tasksProvider: tasksProvider,
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Unable to load dashboard'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.byType(DashboardLoadingSkeleton), findsNothing);
+  });
+}

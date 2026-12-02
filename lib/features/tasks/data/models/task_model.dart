@@ -1,0 +1,129 @@
+import '../../domain/entities/task_entity.dart';
+
+/// Data layer model for SQLite and Supabase `tasks` serialization.
+class TaskModel {
+  const TaskModel({
+    required this.id,
+    required this.userId,
+    required this.title,
+    this.description,
+    required this.priority,
+    this.dueOn,
+    this.completedAt,
+    required this.status,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.isDeleted,
+    required this.syncPending,
+  });
+
+  final String id;
+  final String userId;
+  final String title;
+  final String? description;
+  final int priority;
+  final String? dueOn; // YYYY-MM-DD
+  final String? completedAt; // ISO-8601
+  final String status;
+  final String createdAt;
+  final String updatedAt;
+  final int isDeleted;
+  final int syncPending;
+
+  static String? _formatDateOnly(DateTime? dt) {
+    if (dt == null) return null;
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  factory TaskModel.fromMap(Map<String, dynamic> map) => TaskModel(
+        id: map['id'] as String,
+        userId: map['user_id'] as String,
+        title: map['title'] as String,
+        description: map['description'] as String?,
+        priority: map['priority'] as int? ?? 2,
+        dueOn: map['due_on'] as String?,
+        completedAt: map['completed_at'] as String?,
+        status: map['status'] as String? ?? 'pending',
+        createdAt: map['created_at'] as String,
+        updatedAt: map['updated_at'] as String,
+        isDeleted: map['is_deleted'] as int? ?? 0,
+        syncPending: map['sync_pending'] as int? ?? 1,
+      );
+
+  factory TaskModel.fromSupabase(Map<String, dynamic> map) => TaskModel(
+        id: map['id'] as String,
+        userId: map['user_id'] as String,
+        title: map['title'] as String,
+        description: map['description'] as String?,
+        priority: map['priority'] as int? ?? 2,
+        dueOn: map['due_on'] as String?,
+        completedAt: map['completed_at'] as String?,
+        status: map['status'] as String? ?? 'pending',
+        createdAt: map['created_at'] as String,
+        updatedAt: map['updated_at'] as String,
+        isDeleted: (map['is_deleted'] as bool? ?? false) ? 1 : 0,
+        syncPending: 0,
+      );
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'user_id': userId,
+        'title': title,
+        'description': description,
+        'priority': priority,
+        'due_on': dueOn,
+        'completed_at': completedAt,
+        'status': status,
+        'created_at': createdAt,
+        'updated_at': updatedAt,
+        'is_deleted': isDeleted,
+        'sync_pending': syncPending,
+      };
+
+  Map<String, dynamic> toSupabaseMap() => {
+        'id': id,
+        'user_id': userId,
+        'title': title,
+        'description': description,
+        'priority': priority,
+        'due_on': dueOn,
+        'completed_at': completedAt,
+        'status': status,
+        'created_at': createdAt,
+        'updated_at': updatedAt,
+        'is_deleted': isDeleted == 1,
+      };
+
+  TaskEntity toEntity() => TaskEntity(
+        id: id,
+        userId: userId,
+        title: title,
+        description: description,
+        priority: priority,
+        dueOn: dueOn != null ? DateTime.parse(dueOn!) : null,
+        completedAt: completedAt != null ? DateTime.parse(completedAt!) : null,
+        status: status,
+        createdAt: DateTime.parse(createdAt),
+        updatedAt: DateTime.parse(updatedAt),
+        isDeleted: isDeleted == 1,
+      );
+
+  factory TaskModel.fromEntity(TaskEntity e, {bool syncPending = true}) =>
+      TaskModel(
+        id: e.id,
+        userId: e.userId,
+        title: e.title,
+        description: e.description,
+        priority: e.priority,
+        dueOn: _formatDateOnly(e.dueOn),
+        completedAt: e.completedAt?.toIso8601String(),
+        status: e.status,
+        createdAt: e.createdAt.toIso8601String(),
+        updatedAt: e.updatedAt.toIso8601String(),
+        isDeleted: e.isDeleted ? 1 : 0,
+        syncPending: syncPending ? 1 : 0,
+      );
+}

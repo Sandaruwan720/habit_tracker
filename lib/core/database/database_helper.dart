@@ -13,7 +13,7 @@ class DatabaseHelper {
   DatabaseHelper._();
 
   static const String _dbName = 'habit_flow.db';
-  static const int _dbVersion = 1;
+  static const int _dbVersion = 2;
 
   static Database? _db;
 
@@ -93,6 +93,24 @@ class DatabaseHelper {
       )
     ''');
 
+    // tasks -------------------------------------------------------------------
+    batch.execute('''
+      CREATE TABLE tasks (
+        id            TEXT PRIMARY KEY,
+        user_id       TEXT NOT NULL,
+        title         TEXT NOT NULL,
+        description   TEXT,
+        priority      INTEGER DEFAULT 2,
+        due_on        TEXT,
+        completed_at  TEXT,
+        status        TEXT    DEFAULT 'pending',
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL,
+        is_deleted    INTEGER DEFAULT 0,
+        sync_pending  INTEGER DEFAULT 1
+      )
+    ''');
+
     // Indices -----------------------------------------------------------------
     batch.execute(
         'CREATE INDEX idx_habits_user ON habits(user_id)');
@@ -102,13 +120,38 @@ class DatabaseHelper {
         'CREATE INDEX idx_logs_habit ON habit_logs(habit_id)');
     batch.execute(
         'CREATE INDEX idx_logs_sync ON habit_logs(sync_pending)');
+    batch.execute(
+        'CREATE INDEX idx_tasks_user_status ON tasks(user_id, status, due_on)');
+    batch.execute(
+        'CREATE INDEX idx_tasks_sync ON tasks(sync_pending)');
 
     await batch.commit();
   }
 
   static Future<void> _onUpgrade(
       Database db, int oldVersion, int newVersion) async {
-    // Future migrations go here.
+    if (oldVersion < 2) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS tasks (
+          id            TEXT PRIMARY KEY,
+          user_id       TEXT NOT NULL,
+          title         TEXT NOT NULL,
+          description   TEXT,
+          priority      INTEGER DEFAULT 2,
+          due_on        TEXT,
+          completed_at  TEXT,
+          status        TEXT    DEFAULT 'pending',
+          created_at    TEXT NOT NULL,
+          updated_at    TEXT NOT NULL,
+          is_deleted    INTEGER DEFAULT 0,
+          sync_pending  INTEGER DEFAULT 1
+        )
+      ''');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_tasks_user_status ON tasks(user_id, status, due_on)');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_tasks_sync ON tasks(sync_pending)');
+    }
   }
 
   // ---------------------------------------------------------------------------

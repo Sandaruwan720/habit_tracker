@@ -52,11 +52,12 @@ class HabitsLocalDatasource {
     );
   }
 
-  Future<List<HabitModel>> getPendingHabits() async {
+  Future<List<HabitModel>> getPendingHabits({String? userId}) async {
     final db = await _db;
     final rows = await db.query(
       'habits',
-      where: 'sync_pending = 1',
+      where: userId != null ? 'sync_pending = 1 AND user_id = ?' : 'sync_pending = 1',
+      whereArgs: userId != null ? [userId] : null,
     );
     return rows.map(HabitModel.fromMap).toList();
   }
@@ -71,6 +72,31 @@ class HabitsLocalDatasource {
     final db = await _db;
     String where = 'habit_id = ? AND is_deleted = 0';
     final args = <dynamic>[habitId];
+    if (from != null) {
+      where += ' AND completed_at >= ?';
+      args.add(from.toIso8601String());
+    }
+    if (to != null) {
+      where += ' AND completed_at <= ?';
+      args.add(to.toIso8601String());
+    }
+    final rows = await db.query(
+      'habit_logs',
+      where: where,
+      whereArgs: args,
+      orderBy: 'completed_at DESC',
+    );
+    return rows.map(HabitLogModel.fromMap).toList();
+  }
+
+  Future<List<HabitLogModel>> getLogsForUser(
+    String userId, {
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    final db = await _db;
+    String where = 'user_id = ? AND is_deleted = 0';
+    final args = <dynamic>[userId];
     if (from != null) {
       where += ' AND completed_at >= ?';
       args.add(from.toIso8601String());
@@ -121,11 +147,12 @@ class HabitsLocalDatasource {
     );
   }
 
-  Future<List<HabitLogModel>> getPendingLogs() async {
+  Future<List<HabitLogModel>> getPendingLogs({String? userId}) async {
     final db = await _db;
     final rows = await db.query(
       'habit_logs',
-      where: 'sync_pending = 1',
+      where: userId != null ? 'sync_pending = 1 AND user_id = ?' : 'sync_pending = 1',
+      whereArgs: userId != null ? [userId] : null,
     );
     return rows.map(HabitLogModel.fromMap).toList();
   }

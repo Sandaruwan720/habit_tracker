@@ -10,6 +10,7 @@ abstract class HabitsRepository {
 
   // Logs
   Future<List<HabitLogEntity>> getLogs(String habitId, {DateTime? from, DateTime? to});
+  Future<List<HabitLogEntity>> getUserLogs(String userId, {DateTime? from, DateTime? to});
   Future<HabitLogEntity> logCompletion(HabitLogEntity log);
   Future<void> deleteLog(String logId);
 

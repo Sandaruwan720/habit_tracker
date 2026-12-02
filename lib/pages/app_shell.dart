@@ -1,11 +1,18 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/database/sync_manager.dart';
 import '../core/providers/habits_provider.dart';
+import '../core/providers/tasks_provider.dart';
 import '../features/auth/data/datasources/auth_remote_datasource.dart';
+import '../theme/app_colors.dart';
+import '../widgets/dashboard/sidebar_nav.dart';
+import 'achievements_screen.dart';
 import 'daily_progress_screen.dart';
 import 'dashboard_page.dart';
+import 'progress_analytics_screen.dart';
 
 /// Settings & Profile screen — sign out, account info.
 class SettingsScreen extends StatelessWidget {
@@ -156,8 +163,10 @@ class SettingsScreen extends StatelessWidget {
     );
 
     if (confirmed == true && context.mounted) {
-      final provider = context.read<HabitsProvider>();
-      provider.clear();
+      final habitsProvider = context.read<HabitsProvider>();
+      final tasksProvider = context.read<TasksProvider>();
+      habitsProvider.clear();
+      tasksProvider.clear();
       await AuthRemoteDatasource().signOut();
       // _AuthGate stream automatically redirects to LoginScreen — no manual navigation needed.
     }
@@ -210,9 +219,17 @@ class SettingsScreen extends StatelessWidget {
 
 // ── Main App Shell with bottom navigation ─────────────────────────────────────
 
-/// Full app shell shown after login — tabs: Dashboard, Today, Settings.
+/// Full app shell shown after login — responsive navigation across
+/// Today (Dashboard), Habits, Progress, and Settings (Master Plan Section 07).
 class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+  const AppShell({
+    super.key,
+    this.syncListenable,
+    this.onRetrySync,
+  });
+
+  final ValueListenable<SyncUiState>? syncListenable;
+  final VoidCallback? onRetrySync;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -221,59 +238,140 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _currentIndex = 0;
 
-  final _screens = const [
-    DashboardPage(),
-    DailyProgressScreen(),
-    SettingsScreen(),
+  late final List<Widget> _screens = [
+    DashboardPage(
+      showSidebar: false,
+      onNavigateTab: (i) => setState(() => _currentIndex = i),
+      syncListenable: widget.syncListenable,
+      onRetrySync: widget.onRetrySync,
+    ),
+    const DailyProgressScreen(),
+    const ProgressAnalyticsScreen(),
+    const SettingsScreen(),
   ];
 
   @override
   void initState() {
     super.initState();
-    // Load habits on app start
+    // Load habits & tasks on app start
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<HabitsProvider>().loadHabits();
+      context.read<TasksProvider>().loadTasks();
     });
+  }
+
+  String get _displayName {
+    try {
+      final email = Supabase.instance.client.auth.currentUser?.email ?? '';
+      if (email.contains('@')) {
+        final name = email.split('@').first;
+        if (name.isNotEmpty) {
+          return name[0].toUpperCase() + name.substring(1);
+        }
+      }
+    } catch (_) {}
+    return 'User';
+  }
+
+  int get _sidebarSelectedIndex {
+    switch (_currentIndex) {
+      case 0:
+        return 0; // Today
+      case 1:
+        return 1; // Habits
+      case 2:
+        return 2; // Progress
+      case 3:
+        return 4; // Settings (index 3 in sidebar is Goals)
+      default:
+        return 0;
+    }
+  }
+
+  void _handleSidebarTap(int sidebarIndex) {
+    switch (sidebarIndex) {
+      case 0:
+        setState(() => _currentIndex = 0);
+        break;
+      case 1:
+        setState(() => _currentIndex = 1);
+        break;
+      case 2:
+        setState(() => _currentIndex = 2);
+        break;
+      case 3:
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AchievementsScreen()),
+        );
+        break;
+      case 4:
+        setState(() => _currentIndex = 3);
+        break;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.appColors;
+    final useSidebar = MediaQuery.of(context).size.width >= 800;
+
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0E1A),
-      body: IndexedStack(index: _currentIndex, children: _screens),
-      bottomNavigationBar: _buildBottomNav(),
+      backgroundColor: c.background,
+      body: Row(
+        children: [
+          if (useSidebar)
+            SidebarNav(
+              selectedIndex: _sidebarSelectedIndex,
+              onItemTap: _handleSidebarTap,
+              userName: _displayName,
+              onProfileTap: () => setState(() => _currentIndex = 3),
+            ),
+          Expanded(
+            child: IndexedStack(index: _currentIndex, children: _screens),
+          ),
+        ],
+      ),
+      bottomNavigationBar: useSidebar ? null : _buildBottomNav(c),
     );
   }
 
-  Widget _buildBottomNav() {
-    const items = [
-      BottomNavigationBarItem(
-          icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
-      BottomNavigationBarItem(
-          icon: Icon(Icons.today_rounded), label: 'Today'),
-      BottomNavigationBarItem(
-          icon: Icon(Icons.settings_outlined), label: 'Settings'),
-    ];
-
+  Widget _buildBottomNav(AppThemeColors c) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF0F172A),
+        color: c.sidebarBackground,
         border: Border(
-          top: BorderSide(color: Colors.white.withValues(alpha: 0.06)),
+          top: BorderSide(color: c.border),
         ),
       ),
-      child: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: (i) => setState(() => _currentIndex = i),
+      child: NavigationBar(
+        selectedIndex: _currentIndex,
+        onDestinationSelected: (i) => setState(() => _currentIndex = i),
         backgroundColor: Colors.transparent,
         elevation: 0,
-        selectedItemColor: const Color(0xFF6366F1),
-        unselectedItemColor: const Color(0xFF475569),
-        selectedLabelStyle: GoogleFonts.plusJakartaSans(
-            fontSize: 11, fontWeight: FontWeight.w600),
-        unselectedLabelStyle:
-            GoogleFonts.plusJakartaSans(fontSize: 11),
-        items: items,
+        indicatorColor: c.accent.withValues(alpha: 0.16),
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        destinations: [
+          NavigationDestination(
+            icon: Icon(Icons.today_outlined, color: c.textMuted),
+            selectedIcon: Icon(Icons.today_rounded, color: c.accent),
+            label: 'Today',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.repeat_rounded, color: c.textMuted),
+            selectedIcon: Icon(Icons.repeat_rounded, color: c.accent),
+            label: 'Habits',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.bar_chart_outlined, color: c.textMuted),
+            selectedIcon: Icon(Icons.bar_chart_rounded, color: c.accent),
+            label: 'Progress',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined, color: c.textMuted),
+            selectedIcon: Icon(Icons.settings_rounded, color: c.accent),
+            label: 'Settings',
+          ),
+        ],
       ),
     );
   }

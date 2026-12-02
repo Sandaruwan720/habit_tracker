@@ -68,6 +68,16 @@ class HabitsRepositoryImpl implements HabitsRepository {
   }
 
   @override
+  Future<List<HabitLogEntity>> getUserLogs(
+    String userId, {
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    final models = await local.getLogsForUser(userId, from: from, to: to);
+    return models.map((m) => m.toEntity()).toList();
+  }
+
+  @override
   Future<HabitLogEntity> logCompletion(HabitLogEntity log) async {
     final now = DateTime.now();
     final withId = HabitLogEntity(

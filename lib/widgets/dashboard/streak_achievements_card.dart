@@ -3,142 +3,198 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../theme/app_colors.dart';
 
-/// Achievements & streak milestone card — driven by real data passed in.
+/// Achievements & streak milestone card — driven by real data passed in (FR08).
 class StreakAchievementsCard extends StatelessWidget {
   const StreakAchievementsCard({
     super.key,
     required this.completedCount,
     required this.totalCount,
     required this.completionPercent,
+    this.currentStreak = 0,
+    this.bestStreak = 0,
+    this.unlockedMilestones = 0,
+    this.totalMilestones = 0,
+    this.onTap,
   });
 
   final int completedCount;
   final int totalCount;
   final double completionPercent;
+  final int currentStreak;
+  final int bestStreak;
+  final int unlockedMilestones;
+  final int totalMilestones;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.appColors;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
     final achievements = [
       _AchievementData(
-        title: "Today's Goal",
-        subtitle: '$completedCount of $totalCount habits done',
-        icon: '✅',
+        title: 'Current Streak',
+        subtitle: currentStreak == 1
+            ? '1 day perfect streak'
+            : '$currentStreak days perfect streak',
+        icon: '🔥',
       ),
       _AchievementData(
-        title: completionPercent >= 100 ? 'All Done! 🎉' : 'Keep Going!',
-        subtitle: completionPercent >= 100
-            ? 'Amazing — full day streak!'
-            : '${completionPercent.toInt()}% complete today',
-        icon: completionPercent >= 100 ? '🏆' : '🔥',
+        title: 'Best Streak',
+        subtitle: bestStreak == 1
+            ? '1 day personal best'
+            : '$bestStreak days personal best',
+        icon: '🏆',
       ),
-      _AchievementData(
-        title: 'Total Habits',
-        subtitle: '$totalCount active habits tracked',
-        icon: '📋',
-      ),
+      if (totalMilestones > 0)
+        _AchievementData(
+          title: 'Milestones',
+          subtitle: '$unlockedMilestones of $totalMilestones badges unlocked',
+          icon: '🎖️',
+        ),
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFF111827),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.glassBorder),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 16,
-              offset: const Offset(0, 6)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Achievements',
-              style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                  letterSpacing: -0.2)),
-
-          const SizedBox(height: 14),
-
-          ...achievements.asMap().entries.map((e) => _AchievementTile(
-                data: e.value,
-                delay: (500 + e.key * 80).ms,
-              )),
-
-          const SizedBox(height: 16),
-
-          // ── Today's progress ring ──────────────────────────────────────────
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  AppColors.progressGreen.withValues(alpha: 0.08),
-                  AppColors.accentPurple.withValues(alpha: 0.08),
+    Widget card = Semantics(
+      button: onTap != null,
+      label: 'Goals and achievements. Open details.',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: c.border),
+            boxShadow: [
+              BoxShadow(
+                color: c.cardShadow,
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    'Streaks & Goals',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: c.textPrimary,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  if (onTap != null)
+                    Text(
+                      'View all',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: c.accent,
+                      ),
+                    ),
                 ],
               ),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.glassBorder),
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 52,
-                  height: 52,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      CircularProgressIndicator(
-                        value: totalCount == 0
-                            ? 0
-                            : completionPercent / 100,
-                        strokeWidth: 5,
-                        backgroundColor: AppColors.glassBorder,
-                        valueColor: AlwaysStoppedAnimation(
-                          completionPercent >= 100
-                              ? const Color(0xFF22C55E)
-                              : const Color(0xFF6366F1),
-                        ),
-                      ),
-                      Text(
-                        '${completionPercent.toInt()}%',
-                        style: GoogleFonts.plusJakartaSans(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.progressGreen),
-                      ),
+
+              const SizedBox(height: 14),
+
+              ...achievements.map((item) => _AchievementTile(data: item)),
+
+              const SizedBox(height: 8),
+
+              // ── Today's progress ring ──────────────────────────────────────
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      c.completion.withValues(alpha: 0.10),
+                      c.accent.withValues(alpha: 0.10),
                     ],
                   ),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: c.border),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text("Today's Goal",
-                          style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary)),
-                      const SizedBox(height: 3),
-                      Text('$completedCount of $totalCount habits done',
-                          style: GoogleFonts.plusJakartaSans(
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 52,
+                      height: 52,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          CircularProgressIndicator(
+                            value: totalCount == 0
+                                ? 0
+                                : (completionPercent / 100).clamp(0.0, 1.0),
+                            strokeWidth: 5,
+                            backgroundColor: c.border,
+                            valueColor: AlwaysStoppedAnimation(
+                              completionPercent >= 100
+                                  ? c.completion
+                                  : c.accent,
+                            ),
+                          ),
+                          Text(
+                            '${completionPercent.toInt()}%',
+                            style: GoogleFonts.plusJakartaSans(
                               fontSize: 11,
-                              color: AppColors.textSecondary)),
-                    ],
-                  ),
+                              fontWeight: FontWeight.w700,
+                              color: c.completion,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            "Today's Habit Goal",
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            totalCount == 0
+                                ? 'No habits scheduled today'
+                                : '$completedCount of $totalCount habits done',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
-    ).animate().fadeIn(duration: 500.ms, delay: 450.ms);
+    );
+
+    if (!reduceMotion) {
+      card = card.animate().fadeIn(duration: 450.ms, delay: 380.ms);
+    }
+    return card;
   }
 }
 
@@ -154,46 +210,54 @@ class _AchievementData {
 }
 
 class _AchievementTile extends StatelessWidget {
-  const _AchievementTile({required this.data, required this.delay});
+  const _AchievementTile({required this.data});
   final _AchievementData data;
-  final Duration delay;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.appColors;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         children: [
           Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                  color: AppColors.glassSurface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.glassBorder)),
-              child: Center(
-                  child:
-                      Text(data.icon, style: const TextStyle(fontSize: 17)))),
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: c.subtleFill,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.border),
+            ),
+            child: Center(
+              child: Text(data.icon, style: const TextStyle(fontSize: 17)),
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(data.title,
-                    style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary)),
-                Text(data.subtitle,
-                    style: GoogleFonts.plusJakartaSans(
-                        fontSize: 10, color: AppColors.textSecondary)),
+                Text(
+                  data.title,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+                Text(
+                  data.subtitle,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    color: c.textSecondary,
+                  ),
+                ),
               ],
             ),
           ),
-          Icon(Icons.chevron_right_rounded,
-              size: 16, color: AppColors.textMuted),
+          Icon(Icons.chevron_right_rounded, size: 18, color: c.textMuted),
         ],
       ),
-    ).animate().fadeIn(duration: 350.ms, delay: delay);
+    );
   }
 }

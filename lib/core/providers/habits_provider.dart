@@ -1,24 +1,32 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../features/analytics/domain/habit_analytics.dart';
 import '../../features/habits/data/datasources/habits_local_datasource.dart';
 import '../../features/habits/data/datasources/habits_remote_datasource.dart';
 import '../../features/habits/data/repositories/habits_repository_impl.dart';
 import '../../features/habits/domain/entities/habit_entity.dart';
+import '../../features/habits/domain/repositories/habits_repository.dart';
 
 enum HabitsStatus { idle, loading, loaded, error }
 
 /// Central state management for all habit + log data.
 /// Provided at the top of the widget tree via [ChangeNotifierProvider].
 class HabitsProvider extends ChangeNotifier {
-  HabitsProvider({Future<void> Function()? onSync}) : _onSync = onSync {
-    _repo = HabitsRepositoryImpl(
-      local: HabitsLocalDatasource(),
-      remote: HabitsRemoteDatasource(),
-    );
-  }
+  HabitsProvider({
+    HabitsRepository? repository,
+    Future<void> Function()? onSync,
+    String Function()? userIdProvider,
+  })  : _repo = repository ??
+            HabitsRepositoryImpl(
+              local: HabitsLocalDatasource(),
+              remote: HabitsRemoteDatasource(),
+            ),
+        _onSync = onSync,
+        _userIdProvider = userIdProvider;
 
-  late final HabitsRepositoryImpl _repo;
+  final HabitsRepository _repo;
   final Future<void> Function()? _onSync;
+  final String Function()? _userIdProvider;
 
   // ── State ───────────────────────────────────────────────────────────────────
 
@@ -26,13 +34,20 @@ class HabitsProvider extends ChangeNotifier {
   List<HabitEntity> _habits = [];
   /// habitId → list of today's completion logs
   Map<String, List<HabitLogEntity>> _todayLogs = {};
+  List<HabitLogEntity> _allLogs = [];
+  final Set<String> _skippedTodayIds = {};
   String? _errorMessage;
 
   // ── Getters ─────────────────────────────────────────────────────────────────
 
   HabitsStatus get status => _status;
   List<HabitEntity> get habits => List.unmodifiable(_habits);
+  List<HabitLogEntity> get allLogs => List.unmodifiable(_allLogs);
+  Set<String> get skippedTodayIds => Set.unmodifiable(_skippedTodayIds);
   String? get errorMessage => _errorMessage;
+
+  HabitAnalyticsSummary get analytics =>
+      HabitAnalytics.summarize(habits: _habits, logs: _allLogs);
 
   bool get isLoading => _status == HabitsStatus.loading;
 
@@ -51,9 +66,25 @@ class HabitsProvider extends ChangeNotifier {
     return logs != null && logs.isNotEmpty;
   }
 
+  /// Whether a habit has been skipped for today.
+  bool isSkippedToday(String habitId) =>
+      !isCompletedToday(habitId) && _skippedTodayIds.contains(habitId);
+
+  /// Toggles skip state for [habitId] on today's dashboard.
+  void toggleSkipToday(String habitId) {
+    if (isCompletedToday(habitId)) return;
+    if (_skippedTodayIds.contains(habitId)) {
+      _skippedTodayIds.remove(habitId);
+    } else {
+      _skippedTodayIds.add(habitId);
+    }
+    notifyListeners();
+  }
+
   // ── Current user ID ─────────────────────────────────────────────────────────
 
   String get _userId {
+    if (_userIdProvider != null) return _userIdProvider();
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) throw StateError('Not authenticated');
     return user.id;
@@ -68,21 +99,24 @@ class HabitsProvider extends ChangeNotifier {
       // Sync with Supabase first (push pending + pull latest) when online.
       await _syncSilently();
       _habits = await _repo.getHabits(userId);
-      await _loadTodayLogs();
+      _allLogs = await _repo.getUserLogs(userId);
+      _rebuildTodayLogs();
       _setLoaded();
     } catch (e) {
       _setError(e.toString());
     }
   }
 
-  Future<void> _loadTodayLogs() async {
+  void _rebuildTodayLogs() {
     final today = DateTime.now();
     final start = DateTime(today.year, today.month, today.day);
     final end = start.add(const Duration(days: 1));
     _todayLogs = {};
-    for (final habit in _habits) {
-      _todayLogs[habit.id] =
-          await _repo.getLogs(habit.id, from: start, to: end);
+    for (final log in _allLogs) {
+      final local = log.completedAt.toLocal();
+      if (!local.isBefore(start) && local.isBefore(end)) {
+        _todayLogs.putIfAbsent(log.habitId, () => []).add(log);
+      }
     }
   }
 
@@ -131,6 +165,7 @@ class HabitsProvider extends ChangeNotifier {
     await _repo.deleteHabit(habitId);
     _habits = _habits.where((h) => h.id != habitId).toList();
     _todayLogs.remove(habitId);
+    _allLogs = _allLogs.where((l) => l.habitId != habitId).toList();
     notifyListeners();
     _syncSilently();
   }
@@ -143,10 +178,13 @@ class HabitsProvider extends ChangeNotifier {
       // Undo — soft-delete the most recent log
       final logs = _todayLogs[habitId]!;
       if (logs.isNotEmpty) {
-        await _repo.deleteLog(logs.last.id);
+        final removed = logs.last;
+        await _repo.deleteLog(removed.id);
         _todayLogs[habitId] = logs.sublist(0, logs.length - 1);
+        _allLogs = _allLogs.where((l) => l.id != removed.id).toList();
       }
     } else {
+      _skippedTodayIds.remove(habitId);
       // Log completion
       final log = HabitLogEntity(
         id: '',
@@ -157,6 +195,7 @@ class HabitsProvider extends ChangeNotifier {
       );
       final created = await _repo.logCompletion(log);
       _todayLogs[habitId] = [...(_todayLogs[habitId] ?? []), created];
+      _allLogs = [created, ..._allLogs];
     }
     notifyListeners();
     _syncSilently();
@@ -193,6 +232,8 @@ class HabitsProvider extends ChangeNotifier {
   void clear() {
     _habits = [];
     _todayLogs = {};
+    _allLogs = [];
+    _skippedTodayIds.clear();
     _status = HabitsStatus.idle;
     _errorMessage = null;
     notifyListeners();

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +8,7 @@ import 'core/database/database_helper.dart';
 import 'core/database/sync_manager.dart';
 import 'core/network/connectivity_service.dart';
 import 'core/providers/habits_provider.dart';
+import 'core/providers/tasks_provider.dart';
 import 'features/habits/data/datasources/habits_local_datasource.dart';
 import 'features/habits/data/datasources/habits_remote_datasource.dart';
 import 'theme/app_theme.dart';
@@ -50,29 +52,73 @@ Future<void> main() async {
     ),
   );
 
-  runApp(const HabitTrackerApp());
+  runApp(HabitTrackerApp(
+    syncListenable: syncManager.state,
+    onRetrySync: () => syncManager.syncNow(),
+  ));
 }
 
 class HabitTrackerApp extends StatelessWidget {
-  const HabitTrackerApp({super.key});
+  const HabitTrackerApp({
+    super.key,
+    this.habitsProvider,
+    this.tasksProvider,
+    this.syncListenable,
+    this.onRetrySync,
+    this.home,
+  });
+
+  final HabitsProvider? habitsProvider;
+  final TasksProvider? tasksProvider;
+  final ValueListenable<SyncUiState>? syncListenable;
+  final VoidCallback? onRetrySync;
+  final Widget? home;
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => HabitsProvider(onSync: () => syncManager.syncNow()),
-      child: MaterialApp(
-        title: 'HabitFlow',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.dark,
-        home: const _AuthGate(),
-      ),
+    final app = MaterialApp(
+      title: 'HabitFlow',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.dark,
+      home: home ??
+          _AuthGate(
+            syncListenable: syncListenable,
+            onRetrySync: onRetrySync,
+          ),
+    );
+
+    return MultiProvider(
+      providers: [
+        if (habitsProvider != null)
+          ChangeNotifierProvider<HabitsProvider>.value(value: habitsProvider!)
+        else
+          ChangeNotifierProvider<HabitsProvider>(
+            create: (_) => HabitsProvider(onSync: () => syncManager.syncNow()),
+          ),
+        if (tasksProvider != null)
+          ChangeNotifierProvider<TasksProvider>.value(value: tasksProvider!)
+        else
+          ChangeNotifierProvider<TasksProvider>(
+            create: (_) => TasksProvider(onSync: () => syncManager.syncNow()),
+          ),
+      ],
+      child: app,
     );
   }
 }
 
 /// Listens to Supabase auth state and routes accordingly.
 class _AuthGate extends StatefulWidget {
-  const _AuthGate();
+  const _AuthGate({
+    this.syncListenable,
+    this.onRetrySync,
+  });
+
+  final ValueListenable<SyncUiState>? syncListenable;
+  final VoidCallback? onRetrySync;
+
   @override
   State<_AuthGate> createState() => _AuthGateState();
 }
@@ -85,7 +131,10 @@ class _AuthGateState extends State<_AuthGate> {
       builder: (context, snapshot) {
         final session = Supabase.instance.client.auth.currentSession;
         if (session != null) {
-          return const AppShell();
+          return AppShell(
+            syncListenable: widget.syncListenable,
+            onRetrySync: widget.onRetrySync,
+          );
         }
         return const LoginScreen();
       },
