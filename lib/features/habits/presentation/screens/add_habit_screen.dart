@@ -70,11 +70,12 @@ class _AddHabitScreenState extends State<AddHabitScreen> {
           );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
+      debugPrint('[AddHabitScreen] Local save failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to save habit: $e'),
-            backgroundColor: const Color(0xFFEF4444),
+          const SnackBar(
+            content: Text('Unable to save habit on this device. Please try again.'),
+            backgroundColor: Color(0xFFEF4444),
           ),
         );
       }

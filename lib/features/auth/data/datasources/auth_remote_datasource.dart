@@ -47,6 +47,53 @@ class AuthRemoteDatasource {
   }
 
   // ---------------------------------------------------------------------------
+  // Account & Security Operations (Require active internet & auth session)
+  // ---------------------------------------------------------------------------
+
+  Future<void> reauthenticateWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    await _client.auth.signInWithPassword(
+      email: email,
+      password: password,
+    );
+  }
+
+  Future<void> updateEmail(String newEmail) async {
+    await _client.auth.updateUser(UserAttributes(email: newEmail.trim()));
+  }
+
+  Future<void> resendEmailChangeConfirmation(String pendingEmail) async {
+    await _client.auth.resend(
+      type: OtpType.emailChange,
+      email: pendingEmail.trim(),
+    );
+  }
+
+  Future<void> updatePassword(String newPassword) async {
+    await _client.auth.updateUser(UserAttributes(password: newPassword));
+  }
+
+  Future<void> sendPasswordResetEmail(String email) async {
+    await _client.auth.resetPasswordForEmail(email.trim());
+  }
+
+  Future<void> signOutOtherDevices() async {
+    await _client.auth.signOut(scope: SignOutScope.others);
+  }
+
+  Future<void> deleteAccountServerSide() async {
+    final res = await _client.functions.invoke('delete-account');
+    if (res.status >= 400) {
+      throw Exception(
+        (res.data is Map ? res.data['error'] : null) ??
+            'Account deletion service unavailable (${res.status}).',
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Session
   // ---------------------------------------------------------------------------
 

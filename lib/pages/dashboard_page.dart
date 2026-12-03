@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/database/sync_manager.dart';
 import '../core/providers/habits_provider.dart';
+import '../core/providers/profile_provider.dart';
 import '../core/providers/tasks_provider.dart';
 import '../features/analytics/domain/habit_analytics.dart';
 import '../features/habits/domain/entities/habit_entity.dart';
@@ -70,6 +71,11 @@ class _DashboardPageState extends State<DashboardPage> {
   String get _displayName {
     if (widget.userName != null && widget.userName!.trim().isNotEmpty) {
       return widget.userName!.trim();
+    }
+    final profileName =
+        context.read<ProfileProvider?>()?.profile?.effectiveShortName;
+    if (profileName != null && profileName.trim().isNotEmpty) {
+      return profileName.trim();
     }
     try {
       final email = Supabase.instance.client.auth.currentUser?.email ?? '';
@@ -217,7 +223,13 @@ class _DashboardPageState extends State<DashboardPage> {
     HabitEntity habit,
   ) async {
     final wasCompleted = provider.isCompletedToday(habit.id);
-    await provider.toggleTodayCompletion(habit.id);
+    try {
+      await provider.toggleTodayCompletion(habit.id);
+    } catch (_) {
+      if (!mounted) return;
+      _showLocalSaveFailureSnackBar();
+      return;
+    }
     if (!mounted) return;
     _showUndoSnackBar(
       message: wasCompleted
@@ -246,13 +258,41 @@ class _DashboardPageState extends State<DashboardPage> {
     TaskEntity task,
   ) async {
     final wasCompleted = task.isCompleted;
-    await provider.toggleTaskCompletion(task.id);
+    try {
+      await provider.toggleTaskCompletion(task.id);
+    } catch (_) {
+      if (!mounted) return;
+      _showLocalSaveFailureSnackBar();
+      return;
+    }
     if (!mounted) return;
     _showUndoSnackBar(
       message: wasCompleted
           ? 'Reopened "${task.title}"'
           : 'Completed "${task.title}"',
       onUndo: () => provider.toggleTaskCompletion(task.id),
+    );
+  }
+
+  void _showLocalSaveFailureSnackBar() {
+    final c = context.appColors;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        backgroundColor: c.surfaceElevated,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+        content: Text(
+          'Unable to save changes on this device. Please try again.',
+          style: GoogleFonts.plusJakartaSans(
+            color: c.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
     );
   }
 
@@ -579,6 +619,7 @@ class _DashboardPageState extends State<DashboardPage> {
           analytics: analytics,
         );
 
+        final activeProfile = context.watch<ProfileProvider?>()?.profile;
         final isLoading = habitsProvider.isLoading || tasksProvider.isLoading;
         final errorMessage =
             habitsProvider.errorMessage ?? tasksProvider.errorMessage;
@@ -591,16 +632,18 @@ class _DashboardPageState extends State<DashboardPage> {
           body: Row(
             children: [
               if (widget.showSidebar && !isMobile)
-                SidebarNav(
+                  SidebarNav(
                   selectedIndex: _selectedNavIndex,
                   onItemTap: _handleSidebarTap,
                   userName: _displayName,
+                  profile: activeProfile,
                 ),
               Expanded(
                 child: Column(
                   children: [
                     TopDashboardHeader(
                       userName: _displayName,
+                      profile: activeProfile,
                       searchController: _searchController,
                       onSearchChanged: (v) =>
                           setState(() => _searchQuery = v),

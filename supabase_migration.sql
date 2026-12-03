@@ -17,11 +17,75 @@ $$ LANGUAGE plpgsql;
 -- ── 2. Core tables (habits, habit_logs, tasks, profiles) ──────────────────────
 
 CREATE TABLE IF NOT EXISTS public.profiles (
-  user_id      UUID        PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  display_name TEXT,
-  avatar_path  TEXT,
-  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  user_id              UUID        PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  full_name            TEXT,
+  display_name         TEXT,
+  username             TEXT,
+  bio                  TEXT,
+  date_of_birth        DATE,
+  gender               TEXT,
+  phone_number         TEXT,
+  country              TEXT,
+  motivation_statement TEXT,
+  avatar_path          TEXT,
+  avatar_updated_at    TIMESTAMPTZ,
+  is_profile_private   BOOLEAN     NOT NULL DEFAULT TRUE,
+  version              BIGINT      NOT NULL DEFAULT 1,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS full_name            TEXT,
+  ADD COLUMN IF NOT EXISTS username             TEXT,
+  ADD COLUMN IF NOT EXISTS bio                  TEXT,
+  ADD COLUMN IF NOT EXISTS date_of_birth        DATE,
+  ADD COLUMN IF NOT EXISTS gender               TEXT,
+  ADD COLUMN IF NOT EXISTS phone_number         TEXT,
+  ADD COLUMN IF NOT EXISTS country              TEXT,
+  ADD COLUMN IF NOT EXISTS motivation_statement TEXT,
+  ADD COLUMN IF NOT EXISTS avatar_updated_at    TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS is_profile_private   BOOLEAN     NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS version              BIGINT      NOT NULL DEFAULT 1;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_username_unique
+  ON public.profiles (LOWER(username))
+  WHERE username IS NOT NULL AND LENGTH(TRIM(username)) > 0;
+
+CREATE TABLE IF NOT EXISTS public.user_preferences (
+  user_id                        UUID        PRIMARY KEY REFERENCES public.profiles(user_id) ON DELETE CASCADE,
+  theme_mode                     TEXT        NOT NULL DEFAULT 'dark' CHECK (theme_mode IN ('system', 'light', 'dark')),
+  accent_color_key               TEXT        NOT NULL DEFAULT 'indigo',
+  language_code                  TEXT        NOT NULL DEFAULT 'en',
+  week_start                     SMALLINT    NOT NULL DEFAULT 1 CHECK (week_start BETWEEN 1 AND 7),
+  use_24_hour_format             BOOLEAN     NOT NULL DEFAULT FALSE,
+  date_format                    TEXT        NOT NULL DEFAULT 'MMM d, y',
+  time_zone                      TEXT        NOT NULL DEFAULT 'UTC',
+  default_reminder_time          TEXT        NOT NULL DEFAULT '09:00',
+  daily_reset_hour               SMALLINT    NOT NULL DEFAULT 0 CHECK (daily_reset_hour BETWEEN 0 AND 23),
+  weekly_target_mode             TEXT        NOT NULL DEFAULT 'calendar',
+  monthly_target_mode            TEXT        NOT NULL DEFAULT 'calendar',
+  default_dashboard_view         TEXT        NOT NULL DEFAULT 'today',
+  habit_sort_order               TEXT        NOT NULL DEFAULT 'created_asc',
+  show_streaks                   BOOLEAN     NOT NULL DEFAULT TRUE,
+  show_progress_percent          BOOLEAN     NOT NULL DEFAULT TRUE,
+  notifications_enabled          BOOLEAN     NOT NULL DEFAULT FALSE,
+  daily_habit_reminders          BOOLEAN     NOT NULL DEFAULT TRUE,
+  weekly_progress_reminders      BOOLEAN     NOT NULL DEFAULT TRUE,
+  monthly_progress_summaries     BOOLEAN     NOT NULL DEFAULT FALSE,
+  incomplete_habit_reminders     BOOLEAN     NOT NULL DEFAULT TRUE,
+  streak_reminders               BOOLEAN     NOT NULL DEFAULT TRUE,
+  goal_achievement_notifications BOOLEAN     NOT NULL DEFAULT TRUE,
+  quiet_hours_enabled            BOOLEAN     NOT NULL DEFAULT FALSE,
+  quiet_hours_start              TEXT        NOT NULL DEFAULT '22:00',
+  quiet_hours_end                TEXT        NOT NULL DEFAULT '07:00',
+  notification_sound             BOOLEAN     NOT NULL DEFAULT TRUE,
+  notification_vibration         BOOLEAN     NOT NULL DEFAULT TRUE,
+  auto_sync_enabled              BOOLEAN     NOT NULL DEFAULT TRUE,
+  app_lock_enabled               BOOLEAN     NOT NULL DEFAULT FALSE,
+  biometrics_enabled             BOOLEAN     NOT NULL DEFAULT FALSE,
+  version                        BIGINT      NOT NULL DEFAULT 1,
+  updated_at                     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.habits (
@@ -90,6 +154,11 @@ CREATE TRIGGER profiles_set_updated_at
   BEFORE UPDATE ON public.profiles
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
+DROP TRIGGER IF EXISTS user_preferences_set_updated_at ON public.user_preferences;
+CREATE TRIGGER user_preferences_set_updated_at
+  BEFORE UPDATE ON public.user_preferences
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
 DROP TRIGGER IF EXISTS habits_set_updated_at ON public.habits;
 CREATE TRIGGER habits_set_updated_at
   BEFORE UPDATE ON public.habits
@@ -107,10 +176,11 @@ CREATE TRIGGER tasks_set_updated_at
 
 -- ── 5. Enable Row Level Security (RLS) & Owner Policies ───────────────────────
 
-ALTER TABLE public.profiles   ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.habits     ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.habit_logs ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.tasks      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.profiles         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.habits           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.habit_logs       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tasks            ENABLE ROW LEVEL SECURITY;
 
 -- Drop any pre-existing or restrictive policies before recreating owner policies
 DO $$
@@ -121,7 +191,7 @@ BEGIN
     SELECT schemaname, tablename, policyname
     FROM pg_policies
     WHERE schemaname = 'public'
-      AND tablename IN ('profiles', 'habits', 'habit_logs', 'tasks')
+      AND tablename IN ('profiles', 'user_preferences', 'habits', 'habit_logs', 'tasks')
   LOOP
     EXECUTE format(
       'DROP POLICY IF EXISTS %I ON %I.%I',
@@ -143,6 +213,28 @@ CREATE POLICY profiles_owner_update ON public.profiles
   FOR UPDATE TO authenticated
   USING (user_id = auth.uid())
   WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY profiles_owner_delete ON public.profiles
+  FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+-- user_preferences
+CREATE POLICY user_preferences_owner_select ON public.user_preferences
+  FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+CREATE POLICY user_preferences_owner_insert ON public.user_preferences
+  FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY user_preferences_owner_update ON public.user_preferences
+  FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY user_preferences_owner_delete ON public.user_preferences
+  FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
 
 -- habits
 CREATE POLICY habits_owner_select ON public.habits
@@ -199,8 +291,42 @@ CREATE POLICY tasks_owner_delete ON public.tasks
   USING (user_id = auth.uid());
 
 -- Least-privilege table grants
-REVOKE ALL ON public.profiles, public.habits, public.habit_logs, public.tasks FROM anon;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.habits, public.habit_logs, public.tasks TO authenticated;
+REVOKE ALL ON public.profiles, public.user_preferences, public.habits, public.habit_logs, public.tasks FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.user_preferences, public.habits, public.habit_logs, public.tasks TO authenticated;
+
+-- Private avatars storage bucket & owner-only RLS policies
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('avatars', 'avatars', FALSE, 5242880, ARRAY['image/png', 'image/jpeg', 'image/webp'])
+ON CONFLICT (id) DO UPDATE SET
+  public = EXCLUDED.public,
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DO $$
+BEGIN
+  DROP POLICY IF EXISTS avatars_owner_select ON storage.objects;
+  CREATE POLICY avatars_owner_select ON storage.objects
+    FOR SELECT TO authenticated
+    USING (bucket_id = 'avatars' AND (storage.foldername(name))[1] = auth.uid()::text);
+
+  DROP POLICY IF EXISTS avatars_owner_insert ON storage.objects;
+  CREATE POLICY avatars_owner_insert ON storage.objects
+    FOR INSERT TO authenticated
+    WITH CHECK (bucket_id = 'avatars' AND (storage.foldername(name))[1] = auth.uid()::text);
+
+  DROP POLICY IF EXISTS avatars_owner_update ON storage.objects;
+  CREATE POLICY avatars_owner_update ON storage.objects
+    FOR UPDATE TO authenticated
+    USING (bucket_id = 'avatars' AND (storage.foldername(name))[1] = auth.uid()::text)
+    WITH CHECK (bucket_id = 'avatars' AND (storage.foldername(name))[1] = auth.uid()::text);
+
+  DROP POLICY IF EXISTS avatars_owner_delete ON storage.objects;
+  CREATE POLICY avatars_owner_delete ON storage.objects
+    FOR DELETE TO authenticated
+    USING (bucket_id = 'avatars' AND (storage.foldername(name))[1] = auth.uid()::text);
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE NOTICE 'Skipped storage.objects policy step due to role permissions.';
+END $$;
 
 -- ── 6. Optional auth.users profile trigger & backfill ─────────────────────────
 
@@ -276,5 +402,5 @@ NOTIFY pgrst, 'reload schema';
 SELECT tablename, policyname, permissive, roles, cmd
 FROM pg_policies
 WHERE schemaname = 'public'
-  AND tablename IN ('profiles', 'habits', 'habit_logs', 'tasks')
+  AND tablename IN ('profiles', 'user_preferences', 'habits', 'habit_logs', 'tasks')
 ORDER BY tablename, policyname;

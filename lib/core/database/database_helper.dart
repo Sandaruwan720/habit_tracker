@@ -15,7 +15,7 @@ class DatabaseHelper {
   DatabaseHelper._();
 
   static const String _dbName = 'habit_flow.db';
-  static const int _dbVersion = 3;
+  static const int _dbVersion = 4;
   static const Uuid _uuid = Uuid();
 
   static Database? _db;
@@ -168,6 +168,82 @@ class DatabaseHelper {
 
     await batch.commit();
     await _createSyncInfrastructure(db);
+    await _createProfileAndPreferencesTables(db);
+  }
+
+  static Future<void> _createProfileAndPreferencesTables(
+      DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS user_profiles (
+        id                          TEXT PRIMARY KEY,
+        user_id                     TEXT NOT NULL UNIQUE,
+        email                       TEXT NOT NULL DEFAULT '',
+        full_name                   TEXT,
+        display_name                TEXT,
+        username                    TEXT,
+        bio                         TEXT,
+        date_of_birth               TEXT,
+        gender                      TEXT,
+        phone_number                TEXT,
+        country                     TEXT,
+        motivation_statement        TEXT,
+        avatar_path                 TEXT,
+        local_avatar_path           TEXT,
+        local_avatar_bytes          TEXT,
+        avatar_upload_status        TEXT NOT NULL DEFAULT 'none',
+        avatar_updated_at           TEXT,
+        previous_remote_avatar_path TEXT,
+        is_profile_private          INTEGER NOT NULL DEFAULT 1,
+        account_created_at          TEXT,
+        created_at                  TEXT NOT NULL,
+        updated_at                  TEXT NOT NULL,
+        is_deleted                  INTEGER NOT NULL DEFAULT 0,
+        sync_pending                INTEGER NOT NULL DEFAULT 1,
+        version                     INTEGER NOT NULL DEFAULT 1
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS user_preferences (
+        id                             TEXT PRIMARY KEY,
+        user_id                        TEXT NOT NULL UNIQUE,
+        theme_mode                     TEXT NOT NULL DEFAULT 'dark',
+        accent_color_key               TEXT NOT NULL DEFAULT 'indigo',
+        language_code                  TEXT NOT NULL DEFAULT 'en',
+        week_start                     INTEGER NOT NULL DEFAULT 1,
+        use_24_hour_format             INTEGER NOT NULL DEFAULT 0,
+        date_format                    TEXT NOT NULL DEFAULT 'MMM d, y',
+        time_zone                      TEXT NOT NULL DEFAULT 'UTC',
+        default_reminder_time          TEXT NOT NULL DEFAULT '09:00',
+        daily_reset_hour               INTEGER NOT NULL DEFAULT 0,
+        weekly_target_mode             TEXT NOT NULL DEFAULT 'calendar',
+        monthly_target_mode            TEXT NOT NULL DEFAULT 'calendar',
+        default_dashboard_view         TEXT NOT NULL DEFAULT 'today',
+        habit_sort_order               TEXT NOT NULL DEFAULT 'created_asc',
+        show_streaks                   INTEGER NOT NULL DEFAULT 1,
+        show_progress_percent          INTEGER NOT NULL DEFAULT 1,
+        notifications_enabled          INTEGER NOT NULL DEFAULT 0,
+        daily_habit_reminders          INTEGER NOT NULL DEFAULT 1,
+        weekly_progress_reminders      INTEGER NOT NULL DEFAULT 1,
+        monthly_progress_summaries     INTEGER NOT NULL DEFAULT 0,
+        incomplete_habit_reminders     INTEGER NOT NULL DEFAULT 1,
+        streak_reminders               INTEGER NOT NULL DEFAULT 1,
+        goal_achievement_notifications INTEGER NOT NULL DEFAULT 1,
+        quiet_hours_enabled            INTEGER NOT NULL DEFAULT 0,
+        quiet_hours_start              TEXT NOT NULL DEFAULT '22:00',
+        quiet_hours_end                TEXT NOT NULL DEFAULT '07:00',
+        notification_sound             INTEGER NOT NULL DEFAULT 1,
+        notification_vibration         INTEGER NOT NULL DEFAULT 1,
+        auto_sync_enabled              INTEGER NOT NULL DEFAULT 1,
+        app_lock_enabled               INTEGER NOT NULL DEFAULT 0,
+        biometrics_enabled             INTEGER NOT NULL DEFAULT 0,
+        created_at                     TEXT NOT NULL,
+        updated_at                     TEXT NOT NULL,
+        is_deleted                     INTEGER NOT NULL DEFAULT 0,
+        sync_pending                   INTEGER NOT NULL DEFAULT 1,
+        version                        INTEGER NOT NULL DEFAULT 1
+      )
+    ''');
   }
 
   static Future<void> _createSyncInfrastructure(DatabaseExecutor db) async {
@@ -312,6 +388,10 @@ class DatabaseHelper {
         }
       });
     }
+
+    if (oldVersion < 4) {
+      await _createProfileAndPreferencesTables(db);
+    }
   }
 
   static Future<void> _addColumnIfMissing(
@@ -386,6 +466,26 @@ class DatabaseHelper {
           where: 'id = ?',
           whereArgs: [row['id']],
         );
+      }
+    });
+  }
+
+  /// Deletes all locally stored records belonging to [userId] exclusively
+  /// during permanent account deletion. Never call on normal sign-out.
+  static Future<void> deleteLocalUserData(String userId) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final table in const [
+        'habit_logs',
+        'habits',
+        'tasks',
+        'user_profiles',
+        'user_preferences',
+        'sync_outbox',
+        'sync_cursors',
+        'sync_conflicts',
+      ]) {
+        await txn.delete(table, where: 'user_id = ?', whereArgs: [userId]);
       }
     });
   }

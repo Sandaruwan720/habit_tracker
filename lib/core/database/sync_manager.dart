@@ -1,11 +1,21 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show File;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/habits/data/datasources/habits_local_datasource.dart';
 import '../../features/habits/data/datasources/habits_remote_datasource.dart';
 import '../../features/habits/data/models/habit_model.dart';
+import '../../features/profile/data/datasources/profile_local_datasource.dart';
+import '../../features/profile/data/datasources/profile_remote_datasource.dart';
+import '../../features/profile/data/models/user_profile_model.dart';
+import '../../features/profile/data/services/avatar_image_service.dart';
+import '../../features/settings/data/datasources/preferences_local_datasource.dart';
+import '../../features/settings/data/datasources/preferences_remote_datasource.dart';
+import '../../features/settings/data/models/user_preferences_model.dart';
 import '../../features/tasks/data/datasources/tasks_local_datasource.dart';
 import '../../features/tasks/data/datasources/tasks_remote_datasource.dart';
 import '../../features/tasks/data/models/task_model.dart';
@@ -25,6 +35,7 @@ enum SyncStatusKind {
   syncing,
   synced,
   failed,
+  localSaveFailed,
 }
 
 class SyncUiState {
@@ -33,6 +44,7 @@ class SyncUiState {
     this.kind,
     this.lastSyncedAt,
     this.errorMessage,
+    this.localErrorMessage,
     this.pendingCount = 0,
     this.failedCount = 0,
     this.conflictCount = 0,
@@ -42,6 +54,7 @@ class SyncUiState {
   final SyncStatusKind? kind;
   final DateTime? lastSyncedAt;
   final String? errorMessage;
+  final String? localErrorMessage;
   final int pendingCount;
   final int failedCount;
   final int conflictCount;
@@ -69,6 +82,11 @@ class SyncManager with WidgetsBindingObserver {
     required this.connectivity,
     TasksLocalDatasource? tasksLocal,
     TasksRemoteDatasource? tasksRemote,
+    ProfileLocalDatasource? profileLocal,
+    ProfileRemoteDatasource? profileRemote,
+    PreferencesLocalDatasource? preferencesLocal,
+    PreferencesRemoteDatasource? preferencesRemote,
+    AvatarImageService? avatarService,
     SyncOutboxRepository? outbox,
     RetryHandler? retryHandler,
     String? Function()? userIdProvider,
@@ -77,6 +95,11 @@ class SyncManager with WidgetsBindingObserver {
     bool observeLifecycle = true,
   })  : tasksLocal = tasksLocal ?? TasksLocalDatasource(),
         tasksRemote = tasksRemote ?? TasksRemoteDatasource(),
+        profileLocal = profileLocal ?? ProfileLocalDatasource(),
+        profileRemote = profileRemote ?? ProfileRemoteDatasource(),
+        preferencesLocal = preferencesLocal ?? PreferencesLocalDatasource(),
+        preferencesRemote = preferencesRemote ?? PreferencesRemoteDatasource(),
+        avatarService = avatarService ?? AvatarImageService(),
         outbox = outbox ?? SyncOutboxRepository(),
         retryHandler = retryHandler ?? RetryHandler(),
         _userIdProvider = userIdProvider,
@@ -88,9 +111,15 @@ class SyncManager with WidgetsBindingObserver {
   final HabitsRemoteDatasource remote;
   final TasksLocalDatasource tasksLocal;
   final TasksRemoteDatasource tasksRemote;
+  final ProfileLocalDatasource profileLocal;
+  final ProfileRemoteDatasource profileRemote;
+  final PreferencesLocalDatasource preferencesLocal;
+  final PreferencesRemoteDatasource preferencesRemote;
+  final AvatarImageService avatarService;
   final ConnectivityService connectivity;
   final SyncOutboxRepository outbox;
   final RetryHandler retryHandler;
+  bool autoSyncEnabled = true;
 
   final String? Function()? _userIdProvider;
   final Future<bool> Function()? _ensureValidSession;
@@ -186,12 +215,17 @@ class SyncManager with WidgetsBindingObserver {
       }
     });
 
-    _timer = Timer.periodic(AppConfig.syncInterval, (_) => _runSync());
+    _timer = Timer.periodic(
+      AppConfig.syncInterval,
+      (_) {
+        if (autoSyncEnabled) _runSync();
+      },
+    );
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed && autoSyncEnabled) {
       _runSync();
     }
   }
@@ -258,6 +292,50 @@ class SyncManager with WidgetsBindingObserver {
     }
   }
 
+  /// Marks a successful local SQLite write immediately so the UI shows
+  /// local save status rather than stale cloud-synced status until confirmed.
+  Future<void> recordLocalSaveSuccess() async {
+    if (_disposed) return;
+    final counts = await _safeCountsForCurrentUser();
+    if (_disposed || _isSyncing) return;
+    final online = await connectivity.isConnected();
+    if (_disposed || _isSyncing) return;
+    final current = state.value;
+    state.value = SyncUiState(
+      health: !online
+          ? SyncHealth.offline
+          : (counts.failed > 0 ? SyncHealth.error : SyncHealth.synced),
+      kind: !online
+          ? SyncStatusKind.offline
+          : (counts.failed > 0
+              ? SyncStatusKind.failed
+              : SyncStatusKind.pending),
+      lastSyncedAt: current.lastSyncedAt,
+      errorMessage: current.errorMessage,
+      pendingCount: counts.totalUnsynced,
+      failedCount: counts.failed,
+      conflictCount: counts.conflict,
+    );
+  }
+
+  /// Records a genuine local SQLite persistence failure so the UI never shows
+  /// a false "Saved locally" or "All changes synced" indicator.
+  void recordLocalSaveFailure(Object error) {
+    if (_disposed) return;
+    debugPrint('[SyncManager] Local persistence failed: $error');
+    final current = state.value;
+    state.value = SyncUiState(
+      health: current.health,
+      kind: SyncStatusKind.localSaveFailed,
+      lastSyncedAt: current.lastSyncedAt,
+      errorMessage: current.errorMessage,
+      localErrorMessage: 'Unable to save changes on this device.',
+      pendingCount: current.pendingCount,
+      failedCount: current.failedCount,
+      conflictCount: current.conflictCount,
+    );
+  }
+
   /// Refreshes local pending/offline status immediately after local writes.
   Future<void> refreshQueueState() async {
     if (_disposed || _isSyncing) return;
@@ -298,8 +376,12 @@ class SyncManager with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _runSync({bool forceRetryFailed = false}) async {
+  Future<void> _runSync({
+    bool forceRetryFailed = false,
+    bool manual = false,
+  }) async {
     if (_disposed) return;
+    if (!manual && !autoSyncEnabled) return;
     final userId = _currentUserId();
     if (userId == null) return;
 
@@ -315,6 +397,38 @@ class SyncManager with WidgetsBindingObserver {
     _isSyncing = true;
     final completer = Completer<void>();
     _activeSyncCompleter = completer;
+    var nextForceRetry = forceRetryFailed;
+    try {
+      do {
+        _syncRequested = false;
+        _syncRequestedForceRetry = false;
+        await _executeSyncPass(
+          userId: userId,
+          forceRetryFailed: nextForceRetry,
+          isCurrentAccount: isCurrentAccount,
+        );
+        nextForceRetry = _syncRequestedForceRetry;
+      } while (_syncRequested && isCurrentAccount());
+    } finally {
+      _isSyncing = false;
+      _syncRequested = false;
+      _syncRequestedForceRetry = false;
+      if (!completer.isCompleted) completer.complete();
+      _activeSyncCompleter = null;
+    }
+  }
+
+  Future<void> _executeSyncPass({
+    required String userId,
+    required bool forceRetryFailed,
+    required bool Function() isCurrentAccount,
+  }) async {
+    final hadLocalSaveFailure =
+        !forceRetryFailed &&
+        state.value.resolvedKind == SyncStatusKind.localSaveFailed;
+    final preservedLocalError =
+        hadLocalSaveFailure ? state.value.localErrorMessage : null;
+
     try {
       final online = await connectivity.isConnected();
       if (!isCurrentAccount()) return;
@@ -324,8 +438,12 @@ class SyncManager with WidgetsBindingObserver {
       if (!online) {
         state.value = SyncUiState(
           health: SyncHealth.offline,
-          kind: SyncStatusKind.offline,
+          kind: hadLocalSaveFailure
+              ? SyncStatusKind.localSaveFailed
+              : SyncStatusKind.offline,
           lastSyncedAt: state.value.lastSyncedAt,
+          errorMessage: state.value.errorMessage,
+          localErrorMessage: preservedLocalError,
           pendingCount: initialCounts.totalUnsynced,
           failedCount: initialCounts.failed,
           conflictCount: initialCounts.conflict,
@@ -337,9 +455,12 @@ class SyncManager with WidgetsBindingObserver {
         if (!isCurrentAccount()) return;
         state.value = SyncUiState(
           health: SyncHealth.error,
-          kind: SyncStatusKind.failed,
+          kind: hadLocalSaveFailure
+              ? SyncStatusKind.localSaveFailed
+              : SyncStatusKind.failed,
           lastSyncedAt: state.value.lastSyncedAt,
           errorMessage: 'Session expired. Sign in again to resume sync.',
+          localErrorMessage: preservedLocalError,
           pendingCount: initialCounts.totalUnsynced,
           failedCount: initialCounts.failed,
           conflictCount: initialCounts.conflict,
@@ -353,14 +474,17 @@ class SyncManager with WidgetsBindingObserver {
         await outbox.retryFailedAndDeferred(userId);
       }
 
-      state.value = SyncUiState(
-        health: SyncHealth.syncing,
-        kind: SyncStatusKind.syncing,
-        lastSyncedAt: state.value.lastSyncedAt,
-        pendingCount: initialCounts.totalUnsynced,
-        failedCount: initialCounts.failed,
-        conflictCount: initialCounts.conflict,
-      );
+      if (!hadLocalSaveFailure) {
+        state.value = SyncUiState(
+          health: SyncHealth.syncing,
+          kind: SyncStatusKind.syncing,
+          lastSyncedAt: state.value.lastSyncedAt,
+          errorMessage: state.value.errorMessage,
+          pendingCount: initialCounts.totalUnsynced,
+          failedCount: initialCounts.failed,
+          conflictCount: initialCounts.conflict,
+        );
+      }
 
       // 1. Pull remote deltas first so multi-device conflicts are detected and
       //    resolved deterministically before pushing local outbox mutations.
@@ -413,7 +537,20 @@ class SyncManager with WidgetsBindingObserver {
       final finalCounts = await outbox.getCounts(userId);
       if (!isCurrentAccount()) return;
 
-      if (finalCounts.failed > 0 || pushResult.lastError != null) {
+      if (hadLocalSaveFailure) {
+        state.value = SyncUiState(
+          health: (finalCounts.failed > 0 || pushResult.lastError != null)
+              ? SyncHealth.error
+              : SyncHealth.synced,
+          kind: SyncStatusKind.localSaveFailed,
+          lastSyncedAt: state.value.lastSyncedAt,
+          errorMessage: pushResult.lastError ?? state.value.errorMessage,
+          localErrorMessage: preservedLocalError,
+          pendingCount: finalCounts.totalUnsynced,
+          failedCount: finalCounts.failed,
+          conflictCount: finalCounts.conflict,
+        );
+      } else if (finalCounts.failed > 0 || pushResult.lastError != null) {
         state.value = SyncUiState(
           health: SyncHealth.error,
           kind: SyncStatusKind.failed,
@@ -460,16 +597,6 @@ class SyncManager with WidgetsBindingObserver {
         failedCount: counts.failed,
         conflictCount: counts.conflict,
       );
-    } finally {
-      _isSyncing = false;
-      if (!completer.isCompleted) completer.complete();
-      _activeSyncCompleter = null;
-      if (_syncRequested) {
-        final nextForceRetry = _syncRequestedForceRetry;
-        _syncRequested = false;
-        _syncRequestedForceRetry = false;
-        unawaited(_runSync(forceRetryFailed: nextForceRetry));
-      }
     }
   }
 
@@ -575,6 +702,90 @@ class SyncManager with WidgetsBindingObserver {
 
   Future<void> _pushSingleItem(SyncOutboxItem item) async {
     switch (item.entity) {
+      case 'user_profiles':
+        var profile = UserProfileModel.fromDbMap(item.payload);
+        if (profile.avatarUploadStatus == 'pending_upload') {
+          var bytes = profile.localAvatarBytesBase64 != null &&
+                  profile.localAvatarBytesBase64!.isNotEmpty
+              ? base64Decode(profile.localAvatarBytesBase64!)
+              : null;
+          if ((bytes == null || bytes.isEmpty) &&
+              !kIsWeb &&
+              profile.localAvatarPath != null &&
+              profile.localAvatarPath!.isNotEmpty) {
+            final f = File(profile.localAvatarPath!);
+            if (await f.exists()) {
+              bytes = await f.readAsBytes();
+            }
+          }
+          if (bytes != null && bytes.isNotEmpty) {
+            final newRemotePath = await profileRemote.uploadAvatar(
+              userId: profile.userId,
+              bytes: bytes,
+            );
+            final oldRemotePath = profile.previousRemoteAvatarPath;
+            final nowUtc = DateTime.now().toUtc();
+            profile = UserProfileModel.fromEntity(
+              profile.copyWith(
+                avatarPath: newRemotePath,
+                avatarUploadStatus: 'uploaded',
+                avatarUpdatedAt: nowUtc,
+                clearPreviousRemoteAvatarPath: true,
+              ),
+            );
+            await profileRemote.upsertProfile(profile);
+            await profileLocal.markProfileSynced(
+              profile.userId,
+              remoteAvatarPath: newRemotePath,
+              avatarUploadStatus: 'uploaded',
+              avatarUpdatedAt: nowUtc,
+              version: profile.version,
+              expectedUpdatedAtIso: profile.updatedAt.toUtc().toIso8601String(),
+            );
+            if (!_remoteChangesController.isClosed) {
+              _remoteChangesController.add(profile.userId);
+            }
+            if (oldRemotePath != null &&
+                oldRemotePath.isNotEmpty &&
+                oldRemotePath != newRemotePath) {
+              try {
+                await profileRemote.deleteAvatarObject(oldRemotePath);
+              } catch (_) {}
+            }
+          } else {
+            await profileRemote.upsertProfile(profile);
+          }
+        } else if (profile.avatarUploadStatus == 'pending_remove') {
+          final targetToRemove =
+              profile.previousRemoteAvatarPath ?? profile.avatarPath;
+          final cleared = UserProfileModel.fromEntity(
+            profile.copyWith(
+              clearAvatarPath: true,
+              avatarUploadStatus: 'none',
+            ),
+          );
+          await profileRemote.upsertProfile(cleared);
+          await profileLocal.markProfileSynced(
+            profile.userId,
+            remoteAvatarPath: null,
+            avatarUploadStatus: 'none',
+            avatarUpdatedAt: profile.avatarUpdatedAt,
+            version: profile.version,
+            expectedUpdatedAtIso: profile.updatedAt.toUtc().toIso8601String(),
+          );
+          if (targetToRemove != null && targetToRemove.isNotEmpty) {
+            try {
+              await profileRemote.deleteAvatarObject(targetToRemove);
+            } catch (_) {}
+          }
+        } else {
+          await profileRemote.upsertProfile(profile);
+        }
+        break;
+      case 'user_preferences':
+        final prefsModel = UserPreferencesModel.fromDbMap(item.payload);
+        await preferencesRemote.upsertPreferences(prefsModel);
+        break;
       case 'habits':
         final model = HabitModel.fromMap(item.payload);
         await remote.upsertHabit(model);
@@ -643,11 +854,72 @@ class SyncManager with WidgetsBindingObserver {
       if (cls.kind != SyncFailureKind.missingTable) rethrow;
     }
 
+    try {
+      final remoteProfile = await profileRemote.fetchProfile(userId);
+      if (remoteProfile != null && isCurrentAccount()) {
+        final outcome = await profileLocal.mergeRemoteProfile(remoteProfile);
+        if (outcome == ConflictResolutionOutcome.inserted ||
+            outcome == ConflictResolutionOutcome.updatedFromRemote) {
+          changed = true;
+        }
+        final localProfile = await profileLocal.getProfile(userId);
+        if (localProfile != null &&
+            localProfile.avatarPath != null &&
+            localProfile.avatarPath!.isNotEmpty &&
+            (localProfile.localAvatarBytesBase64 == null ||
+                localProfile.localAvatarBytesBase64!.isEmpty)) {
+          final bytes =
+              await profileRemote.downloadAvatarBytes(localProfile.avatarPath!);
+          if (bytes != null && bytes.isNotEmpty && isCurrentAccount()) {
+            final persisted = await avatarService.persistAvatarBytes(
+              userId: userId,
+              pngBytes: bytes,
+              previousLocalPath: localProfile.localAvatarPath,
+            );
+            await profileLocal.upsertProfile(
+              UserProfileModel.fromEntity(
+                localProfile.copyWith(
+                  localAvatarPath: persisted.localPath,
+                  localAvatarBytesBase64: persisted.base64Bytes,
+                  avatarUploadStatus: 'uploaded',
+                  syncPending: false,
+                ),
+              ),
+              enqueueOutbox: false,
+            );
+            changed = true;
+          }
+        }
+      }
+    } catch (e) {
+      final cls = retryHandler.classify(e);
+      if (cls.kind != SyncFailureKind.missingTable) {
+        debugPrint('[SyncManager] Profile pull skipped (${cls.sanitizedDetail})');
+      }
+    }
+
+    try {
+      final remotePrefs = await preferencesRemote.fetchPreferences(userId);
+      if (remotePrefs != null && isCurrentAccount()) {
+        final outcome =
+            await preferencesLocal.mergeRemotePreferences(remotePrefs);
+        if (outcome == ConflictResolutionOutcome.inserted ||
+            outcome == ConflictResolutionOutcome.updatedFromRemote) {
+          changed = true;
+        }
+      }
+    } catch (e) {
+      final cls = retryHandler.classify(e);
+      if (cls.kind != SyncFailureKind.missingTable) {
+        debugPrint('[SyncManager] Preferences pull skipped (${cls.sanitizedDetail})');
+      }
+    }
+
     return changed;
   }
 
-  Future<void> syncNow({bool forceRetryFailed = false}) =>
-      _runSync(forceRetryFailed: forceRetryFailed);
+  Future<void> syncNow({bool forceRetryFailed = false, bool manual = true}) =>
+      _runSync(forceRetryFailed: forceRetryFailed, manual: manual);
 }
 
 class _PushResult {

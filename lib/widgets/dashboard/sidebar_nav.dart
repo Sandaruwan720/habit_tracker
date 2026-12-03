@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../features/profile/domain/entities/user_profile_entity.dart';
+import '../../features/profile/presentation/widgets/user_avatar.dart';
 import '../../theme/app_colors.dart';
 
 /// Left-side navigation sidebar (Master Plan Section 07).
@@ -11,6 +13,7 @@ class SidebarNav extends StatelessWidget {
     required this.onItemTap,
     required this.userName,
     this.userSubtitle = 'Active Member',
+    this.profile,
     this.onProfileTap,
   });
 
@@ -18,6 +21,7 @@ class SidebarNav extends StatelessWidget {
   final void Function(int) onItemTap;
   final String userName;
   final String userSubtitle;
+  final UserProfileEntity? profile;
   final VoidCallback? onProfileTap;
 
   static const List<_NavItem> _items = [
@@ -116,23 +120,10 @@ class SidebarNav extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: const BoxDecoration(
-                    gradient: AppColors.accentGradient,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(
-                    child: Text(
-                      userName.isNotEmpty ? userName[0].toUpperCase() : 'U',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ),
+                UserAvatar(
+                  profile: profile,
+                  fallbackName: userName,
+                  size: 36,
                 ),
                 const SizedBox(width: 10),
                 Expanded(

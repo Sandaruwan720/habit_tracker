@@ -78,11 +78,12 @@ class _EditHabitScreenState extends State<EditHabitScreen> {
       await context.read<HabitsProvider>().updateHabit(updated);
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
+      debugPrint('[EditHabitScreen] Local save failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to update: $e'),
-            backgroundColor: const Color(0xFFEF4444),
+          const SnackBar(
+            content: Text('Unable to update habit on this device. Please try again.'),
+            backgroundColor: Color(0xFFEF4444),
           ),
         );
       }

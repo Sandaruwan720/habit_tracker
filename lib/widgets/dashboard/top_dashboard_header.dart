@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../features/profile/domain/entities/user_profile_entity.dart';
+import '../../features/profile/presentation/widgets/user_avatar.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 
@@ -12,6 +14,7 @@ class TopDashboardHeader extends StatelessWidget {
     required this.searchController,
     required this.onSearchChanged,
     required this.pendingCount,
+    this.profile,
     this.onNotificationsTap,
     this.onAddHabitTap,
     this.onProfileTap,
@@ -21,6 +24,7 @@ class TopDashboardHeader extends StatelessWidget {
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final int pendingCount;
+  final UserProfileEntity? profile;
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onAddHabitTap;
   final VoidCallback? onProfileTap;
@@ -247,25 +251,10 @@ class TopDashboardHeader extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            width: 26,
-                            height: 26,
-                            decoration: const BoxDecoration(
-                              gradient: AppColors.accentGradient,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Center(
-                              child: Text(
-                                userName.isNotEmpty
-                                    ? userName[0].toUpperCase()
-                                    : 'U',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ),
+                          UserAvatar(
+                            profile: profile,
+                            fallbackName: userName,
+                            size: 26,
                           ),
                           const SizedBox(width: 8),
                           Text(

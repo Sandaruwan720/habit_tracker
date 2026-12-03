@@ -85,27 +85,42 @@ class _TaskEditorDialogState extends State<_TaskEditorDialog> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
-    if (_isEditing) {
-      final t = widget.existingTask!;
-      await widget.provider.updateTask(
-        t.copyWith(
-          title: _titleCtrl.text.trim(),
-          description: _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
-          clearDescription: _descCtrl.text.trim().isEmpty,
+    try {
+      if (_isEditing) {
+        final t = widget.existingTask!;
+        await widget.provider.updateTask(
+          t.copyWith(
+            title: _titleCtrl.text.trim(),
+            description:
+                _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
+            clearDescription: _descCtrl.text.trim().isEmpty,
+            priority: _priority,
+            dueOn: _dueOn,
+            clearDueOn: _dueOn == null,
+          ),
+        );
+      } else {
+        await widget.provider.addTask(
+          title: _titleCtrl.text,
+          description: _descCtrl.text,
           priority: _priority,
           dueOn: _dueOn,
-          clearDueOn: _dueOn == null,
-        ),
-      );
-    } else {
-      await widget.provider.addTask(
-        title: _titleCtrl.text,
-        description: _descCtrl.text,
-        priority: _priority,
-        dueOn: _dueOn,
-      );
+        );
+      }
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      debugPrint('[TaskEditorDialog] Local save failed: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to save task on this device. Please try again.'),
+            backgroundColor: Color(0xFFEF4444),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    if (mounted) Navigator.of(context).pop();
   }
 
   @override

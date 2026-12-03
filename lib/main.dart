@@ -7,17 +7,24 @@ import 'core/config/app_config.dart';
 import 'core/database/database_helper.dart';
 import 'core/database/sync_manager.dart';
 import 'core/network/connectivity_service.dart';
+import 'core/notifications/reminder_notification_service.dart';
 import 'core/providers/habits_provider.dart';
+import 'core/providers/preferences_provider.dart';
+import 'core/providers/profile_provider.dart';
 import 'core/providers/tasks_provider.dart';
+import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/habits/data/datasources/habits_local_datasource.dart';
 import 'features/habits/data/datasources/habits_remote_datasource.dart';
-import 'theme/app_theme.dart';
-import 'features/auth/presentation/screens/login_screen.dart';
+import 'features/settings/presentation/screens/data_privacy_support_screens.dart';
 import 'pages/app_shell.dart';
+import 'theme/app_theme.dart';
 
 // Lazy singleton references – accessible app-wide
 late final ConnectivityService connectivityService;
 late final SyncManager syncManager;
+late final ReminderNotificationService reminderService;
+final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,14 +39,34 @@ Future<void> main() async {
   // ── Warm up the local database ──────────────────────────────────────────────
   await DatabaseHelper.database;
 
-  // ── Connectivity + Sync ─────────────────────────────────────────────────────
+  // ── Connectivity + Sync + Reminders ─────────────────────────────────────────
   connectivityService = ConnectivityService()..initialize();
+  reminderService = ReminderNotificationService();
 
   syncManager = SyncManager(
     local: HabitsLocalDatasource(),
     remote: HabitsRemoteDatasource(),
     connectivity: connectivityService,
   )..initialize();
+
+  final initialPrefsProvider = PreferencesProvider(
+    onSync: () => syncManager.syncNow(),
+    onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
+    onLocalSaveError: syncManager.recordLocalSaveFailure,
+    remoteSyncStream: syncManager.onRemoteChangesApplied,
+    onPreferencesApplied: (prefs) {
+      syncManager.autoSyncEnabled = prefs.autoSyncEnabled;
+      reminderService.configure(
+        preferences: prefs,
+        onAlert: (alert) {
+          rootScaffoldMessengerKey.currentState?.showSnackBar(
+            SnackBar(content: Text('${alert.title}: ${alert.body}')),
+          );
+        },
+      );
+    },
+  );
+  await initialPrefsProvider.loadDeviceAppearanceFallback();
 
   // ── System UI ───────────────────────────────────────────────────────────────
   SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -53,8 +80,11 @@ Future<void> main() async {
   );
 
   runApp(HabitTrackerApp(
+    preferencesProvider: initialPrefsProvider,
     syncListenable: syncManager.state,
     onRetrySync: () => syncManager.syncNow(forceRetryFailed: true),
+    onSyncAndWait: () => syncManager.syncNow(manual: true),
+    reminderService: reminderService,
   ));
 }
 
@@ -63,32 +93,27 @@ class HabitTrackerApp extends StatelessWidget {
     super.key,
     this.habitsProvider,
     this.tasksProvider,
+    this.profileProvider,
+    this.preferencesProvider,
     this.syncListenable,
     this.onRetrySync,
+    this.onSyncAndWait,
+    this.reminderService,
     this.home,
   });
 
   final HabitsProvider? habitsProvider;
   final TasksProvider? tasksProvider;
+  final ProfileProvider? profileProvider;
+  final PreferencesProvider? preferencesProvider;
   final ValueListenable<SyncUiState>? syncListenable;
   final VoidCallback? onRetrySync;
+  final Future<void> Function()? onSyncAndWait;
+  final ReminderNotificationService? reminderService;
   final Widget? home;
 
   @override
   Widget build(BuildContext context) {
-    final app = MaterialApp(
-      title: 'HabitFlow',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.dark,
-      home: home ??
-          _AuthGate(
-            syncListenable: syncListenable,
-            onRetrySync: onRetrySync,
-          ),
-    );
-
     return MultiProvider(
       providers: [
         if (habitsProvider != null)
@@ -97,6 +122,8 @@ class HabitTrackerApp extends StatelessWidget {
           ChangeNotifierProvider<HabitsProvider>(
             create: (_) => HabitsProvider(
               onSync: () => syncManager.syncNow(),
+              onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
+              onLocalSaveError: syncManager.recordLocalSaveFailure,
               remoteSyncStream: syncManager.onRemoteChangesApplied,
             ),
           ),
@@ -106,11 +133,51 @@ class HabitTrackerApp extends StatelessWidget {
           ChangeNotifierProvider<TasksProvider>(
             create: (_) => TasksProvider(
               onSync: () => syncManager.syncNow(),
+              onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
+              onLocalSaveError: syncManager.recordLocalSaveFailure,
               remoteSyncStream: syncManager.onRemoteChangesApplied,
             ),
           ),
+        if (profileProvider != null)
+          ChangeNotifierProvider<ProfileProvider>.value(value: profileProvider!)
+        else
+          ChangeNotifierProvider<ProfileProvider>(
+            create: (_) => ProfileProvider(
+              onSync: () => syncManager.syncNow(),
+              onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
+              onLocalSaveError: syncManager.recordLocalSaveFailure,
+              remoteSyncStream: syncManager.onRemoteChangesApplied,
+            ),
+          ),
+        if (preferencesProvider != null)
+          ChangeNotifierProvider<PreferencesProvider>.value(
+            value: preferencesProvider!,
+          )
+        else
+          ChangeNotifierProvider<PreferencesProvider>(
+            create: (_) => PreferencesProvider(),
+          ),
       ],
-      child: app,
+      child: Consumer<PreferencesProvider>(
+        builder: (context, prefsProv, _) {
+          final accent = prefsProv.accentOption;
+          return MaterialApp(
+            title: 'HabitFlow',
+            scaffoldMessengerKey: rootScaffoldMessengerKey,
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.buildLight(accent: accent.lightColor),
+            darkTheme: AppTheme.buildDark(accent: accent.color),
+            themeMode: prefsProv.themeMode,
+            home: home ??
+                _AuthGate(
+                  syncListenable: syncListenable,
+                  onRetrySync: onRetrySync,
+                  onSyncAndWait: onSyncAndWait,
+                  reminderService: reminderService,
+                ),
+          );
+        },
+      ),
     );
   }
 }
@@ -120,10 +187,14 @@ class _AuthGate extends StatefulWidget {
   const _AuthGate({
     this.syncListenable,
     this.onRetrySync,
+    this.onSyncAndWait,
+    this.reminderService,
   });
 
   final ValueListenable<SyncUiState>? syncListenable;
   final VoidCallback? onRetrySync;
+  final Future<void> Function()? onSyncAndWait;
+  final ReminderNotificationService? reminderService;
 
   @override
   State<_AuthGate> createState() => _AuthGateState();
@@ -132,14 +203,23 @@ class _AuthGate extends StatefulWidget {
 class _AuthGateState extends State<_AuthGate> {
   @override
   Widget build(BuildContext context) {
+    final appLockEnabled =
+        context.watch<PreferencesProvider>().preferences.appLockEnabled;
+
     return StreamBuilder(
       stream: Supabase.instance.client.auth.onAuthStateChange,
       builder: (context, snapshot) {
         final session = Supabase.instance.client.auth.currentSession;
         if (session != null) {
-          return AppShell(
-            syncListenable: widget.syncListenable,
-            onRetrySync: widget.onRetrySync,
+          return AppLockGate(
+            userId: session.user.id,
+            lockEnabled: appLockEnabled,
+            child: AppShell(
+              syncListenable: widget.syncListenable,
+              onRetrySync: widget.onRetrySync,
+              onSyncAndWait: widget.onSyncAndWait,
+              reminderService: widget.reminderService,
+            ),
           );
         }
         return const LoginScreen();

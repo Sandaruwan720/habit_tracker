@@ -16,6 +16,8 @@ class HabitsProvider extends ChangeNotifier {
   HabitsProvider({
     HabitsRepository? repository,
     this._onSync,
+    this._onLocalSaveSuccess,
+    this._onLocalSaveError,
     this._userIdProvider,
     Stream<String>? remoteSyncStream,
   })  : _repo = repository ??
@@ -36,6 +38,8 @@ class HabitsProvider extends ChangeNotifier {
 
   final HabitsRepository _repo;
   final Future<void> Function()? _onSync;
+  final Future<void> Function()? _onLocalSaveSuccess;
+  final void Function(Object error)? _onLocalSaveError;
   final String Function()? _userIdProvider;
   StreamSubscription<String>? _remoteSub;
 
@@ -171,61 +175,96 @@ class HabitsProvider extends ChangeNotifier {
       createdAt: now,
       updatedAt: now,
     );
-    final created = await _repo.createHabit(entity);
-    _habits = [..._habits, created];
-    notifyListeners();
-    _syncSilently();
+    try {
+      final created = await _repo.createHabit(entity);
+      _habits = [..._habits, created];
+      notifyListeners();
+      _notifyLocalSaveSuccess();
+      _syncSilently();
+    } catch (e) {
+      _notifyLocalSaveError(e);
+      rethrow;
+    }
   }
 
   // ── Update ──────────────────────────────────────────────────────────────────
 
   Future<void> updateHabit(HabitEntity habit) async {
-    final updated = await _repo.updateHabit(habit);
-    _habits = _habits.map((h) => h.id == updated.id ? updated : h).toList();
-    notifyListeners();
-    _syncSilently();
+    try {
+      final updated = await _repo.updateHabit(habit);
+      _habits = _habits.map((h) => h.id == updated.id ? updated : h).toList();
+      notifyListeners();
+      _notifyLocalSaveSuccess();
+      _syncSilently();
+    } catch (e) {
+      _notifyLocalSaveError(e);
+      rethrow;
+    }
   }
 
   // ── Delete ──────────────────────────────────────────────────────────────────
 
   Future<void> deleteHabit(String habitId) async {
-    await _repo.deleteHabit(habitId);
-    _habits = _habits.where((h) => h.id != habitId).toList();
-    _todayLogs.remove(habitId);
-    _allLogs = _allLogs.where((l) => l.habitId != habitId).toList();
-    notifyListeners();
-    _syncSilently();
+    try {
+      await _repo.deleteHabit(habitId);
+      _habits = _habits.where((h) => h.id != habitId).toList();
+      _todayLogs.remove(habitId);
+      _allLogs = _allLogs.where((l) => l.habitId != habitId).toList();
+      notifyListeners();
+      _notifyLocalSaveSuccess();
+      _syncSilently();
+    } catch (e) {
+      _notifyLocalSaveError(e);
+      rethrow;
+    }
   }
 
   // ── Toggle completion (today) ───────────────────────────────────────────────
 
   Future<void> toggleTodayCompletion(String habitId) async {
     final userId = _userId;
-    if (isCompletedToday(habitId)) {
-      // Undo — soft-delete the most recent log
-      final logs = _todayLogs[habitId]!;
-      if (logs.isNotEmpty) {
-        final removed = logs.last;
-        await _repo.deleteLog(removed.id);
-        _todayLogs[habitId] = logs.sublist(0, logs.length - 1);
-        _allLogs = _allLogs.where((l) => l.id != removed.id).toList();
+    try {
+      if (isCompletedToday(habitId)) {
+        // Undo — soft-delete the most recent log
+        final logs = _todayLogs[habitId]!;
+        if (logs.isNotEmpty) {
+          final removed = logs.last;
+          await _repo.deleteLog(removed.id);
+          _todayLogs[habitId] = logs.sublist(0, logs.length - 1);
+          _allLogs = _allLogs.where((l) => l.id != removed.id).toList();
+        }
+      } else {
+        _skippedTodayIds.remove(habitId);
+        // Log completion
+        final log = HabitLogEntity(
+          id: '',
+          habitId: habitId,
+          userId: userId,
+          completedAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        );
+        final created = await _repo.logCompletion(log);
+        _todayLogs[habitId] = [...(_todayLogs[habitId] ?? []), created];
+        _allLogs = [created, ..._allLogs];
       }
-    } else {
-      _skippedTodayIds.remove(habitId);
-      // Log completion
-      final log = HabitLogEntity(
-        id: '',
-        habitId: habitId,
-        userId: userId,
-        completedAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
-      final created = await _repo.logCompletion(log);
-      _todayLogs[habitId] = [...(_todayLogs[habitId] ?? []), created];
-      _allLogs = [created, ..._allLogs];
+      notifyListeners();
+      _notifyLocalSaveSuccess();
+      _syncSilently();
+    } catch (e) {
+      _notifyLocalSaveError(e);
+      rethrow;
     }
-    notifyListeners();
-    _syncSilently();
+  }
+
+  void _notifyLocalSaveSuccess() {
+    final cb = _onLocalSaveSuccess;
+    if (cb == null) return;
+    unawaited(cb().catchError((_) {}));
+  }
+
+  void _notifyLocalSaveError(Object error) {
+    debugPrint('[HabitsProvider] Local save failed: $error');
+    _onLocalSaveError?.call(error);
   }
 
   Future<void> _syncSilently() async {

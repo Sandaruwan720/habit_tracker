@@ -17,14 +17,18 @@ class SyncOutboxRepository {
 
   static int _entityOrder(String entity) {
     switch (entity) {
-      case 'habits':
+      case 'user_profiles':
         return 0;
-      case 'tasks':
+      case 'user_preferences':
         return 1;
-      case 'habit_logs':
+      case 'habits':
         return 2;
-      default:
+      case 'tasks':
         return 3;
+      case 'habit_logs':
+        return 4;
+      default:
+        return 5;
     }
   }
 

@@ -13,6 +13,8 @@ class TasksProvider extends ChangeNotifier {
   TasksProvider({
     TasksRepository? repository,
     this._onSync,
+    this._onLocalSaveSuccess,
+    this._onLocalSaveError,
     this._userIdProvider,
     Stream<String>? remoteSyncStream,
   }) : _repo = repository ?? TasksRepositoryImpl(local: TasksLocalDatasource()) {
@@ -29,6 +31,8 @@ class TasksProvider extends ChangeNotifier {
 
   final TasksRepository _repo;
   final Future<void> Function()? _onSync;
+  final Future<void> Function()? _onLocalSaveSuccess;
+  final void Function(Object error)? _onLocalSaveError;
   final String Function()? _userIdProvider;
   StreamSubscription<String>? _remoteSub;
 
@@ -132,30 +136,42 @@ class TasksProvider extends ChangeNotifier {
   }) async {
     final userId = _userId;
     final now = DateTime.now();
-    final created = await _repo.createTask(TaskEntity(
-      id: '',
-      userId: userId,
-      title: title.trim(),
-      description:
-          (description != null && description.trim().isNotEmpty)
-              ? description.trim()
-              : null,
-      priority: priority,
-      dueOn: dueOn,
-      status: 'pending',
-      createdAt: now,
-      updatedAt: now,
-    ));
-    _tasks = [created, ..._tasks];
-    notifyListeners();
-    _syncSilently();
+    try {
+      final created = await _repo.createTask(TaskEntity(
+        id: '',
+        userId: userId,
+        title: title.trim(),
+        description:
+            (description != null && description.trim().isNotEmpty)
+                ? description.trim()
+                : null,
+        priority: priority,
+        dueOn: dueOn,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      ));
+      _tasks = [created, ..._tasks];
+      notifyListeners();
+      _notifyLocalSaveSuccess();
+      _syncSilently();
+    } catch (e) {
+      _notifyLocalSaveError(e);
+      rethrow;
+    }
   }
 
   Future<void> updateTask(TaskEntity task) async {
-    final updated = await _repo.updateTask(task);
-    _tasks = _tasks.map((t) => t.id == updated.id ? updated : t).toList();
-    notifyListeners();
-    _syncSilently();
+    try {
+      final updated = await _repo.updateTask(task);
+      _tasks = _tasks.map((t) => t.id == updated.id ? updated : t).toList();
+      notifyListeners();
+      _notifyLocalSaveSuccess();
+      _syncSilently();
+    } catch (e) {
+      _notifyLocalSaveError(e);
+      rethrow;
+    }
   }
 
   Future<void> toggleTaskCompletion(String taskId) async {
@@ -163,23 +179,46 @@ class TasksProvider extends ChangeNotifier {
     if (idx == -1) return;
     final existing = _tasks[idx];
     final nextCompleted = !existing.isCompleted;
-    final updated = await _repo.updateTask(
-      existing.copyWith(
-        status: nextCompleted ? 'completed' : 'pending',
-        completedAt: nextCompleted ? DateTime.now() : null,
-        clearCompletedAt: !nextCompleted,
-      ),
-    );
-    _tasks = _tasks.map((t) => t.id == updated.id ? updated : t).toList();
-    notifyListeners();
-    _syncSilently();
+    try {
+      final updated = await _repo.updateTask(
+        existing.copyWith(
+          status: nextCompleted ? 'completed' : 'pending',
+          completedAt: nextCompleted ? DateTime.now() : null,
+          clearCompletedAt: !nextCompleted,
+        ),
+      );
+      _tasks = _tasks.map((t) => t.id == updated.id ? updated : t).toList();
+      notifyListeners();
+      _notifyLocalSaveSuccess();
+      _syncSilently();
+    } catch (e) {
+      _notifyLocalSaveError(e);
+      rethrow;
+    }
   }
 
   Future<void> deleteTask(String taskId) async {
-    await _repo.deleteTask(taskId);
-    _tasks = _tasks.where((t) => t.id != taskId).toList();
-    notifyListeners();
-    _syncSilently();
+    try {
+      await _repo.deleteTask(taskId);
+      _tasks = _tasks.where((t) => t.id != taskId).toList();
+      notifyListeners();
+      _notifyLocalSaveSuccess();
+      _syncSilently();
+    } catch (e) {
+      _notifyLocalSaveError(e);
+      rethrow;
+    }
+  }
+
+  void _notifyLocalSaveSuccess() {
+    final cb = _onLocalSaveSuccess;
+    if (cb == null) return;
+    unawaited(cb().catchError((_) {}));
+  }
+
+  void _notifyLocalSaveError(Object error) {
+    debugPrint('[TasksProvider] Local save failed: $error');
+    _onLocalSaveError?.call(error);
   }
 
   Future<void> _syncSilently() async {

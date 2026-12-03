@@ -245,8 +245,11 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // Offline banner is visible
-    expect(find.textContaining('Offline with cached data'), findsOneWidget);
+    // Clean green local-save pill is visible instead of an intrusive offline banner
+    expect(find.text('Saved locally'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_rounded), findsWidgets);
+    expect(find.textContaining('Offline with cached data'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
 
     // Separate denominators KPI cards
     expect(find.text("Today's Habits"), findsWidgets);
@@ -440,5 +443,150 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Settings'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Dashboard sync badge reflects Saved locally, Syncing…, All changes synced, and local save failure without exposing RLS errors',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    final habitsProvider = HabitsProvider(
+      repository: _InMemoryHabitsRepo(initialHabits: [
+        HabitEntity(
+          id: 'h1',
+          userId: 'u1',
+          name: 'Read Book',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ]),
+      userIdProvider: () => 'u1',
+    );
+    final tasksProvider = TasksProvider(
+      repository: _InMemoryTasksRepo(),
+      userIdProvider: () => 'u1',
+    );
+    await habitsProvider.loadHabits();
+    await tasksProvider.loadTasks();
+
+    final syncNotifier = ValueNotifier(
+      const SyncUiState(
+        health: SyncHealth.error,
+        kind: SyncStatusKind.failed,
+        pendingCount: 1,
+        failedCount: 1,
+        errorMessage:
+            'Supabase RLS denied sync on "habits". Your changes are saved on this device.',
+      ),
+    );
+    addTearDown(syncNotifier.dispose);
+
+    await tester.pumpWidget(_wrapDashboard(
+      habitsProvider: habitsProvider,
+      tasksProvider: tasksProvider,
+      syncNotifier: syncNotifier,
+    ));
+    await tester.pumpAndSettle();
+
+    // RLS/cloud failure still shows clean "Saved locally" on main dashboard
+    expect(find.text('Saved locally'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_rounded), findsWidgets);
+    expect(find.textContaining('Supabase RLS'), findsNothing);
+    expect(find.textContaining('Sync issue'), findsNothing);
+    expect(find.textContaining('Sync failed'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+
+    // Syncing state
+    syncNotifier.value = const SyncUiState(
+      health: SyncHealth.syncing,
+      kind: SyncStatusKind.syncing,
+      pendingCount: 1,
+    );
+    await tester.pump();
+    expect(find.text('Syncing…'), findsOneWidget);
+
+    // Confirmed synced state (must have 0 pending and 0 failed)
+    syncNotifier.value = SyncUiState(
+      health: SyncHealth.synced,
+      kind: SyncStatusKind.synced,
+      lastSyncedAt: DateTime.now(),
+      pendingCount: 0,
+      failedCount: 0,
+    );
+    await tester.pump();
+    expect(find.text('All changes synced'), findsOneWidget);
+
+    // Local DB failure never claims "Saved locally" or "All changes synced"
+    syncNotifier.value = const SyncUiState(
+      health: SyncHealth.synced,
+      kind: SyncStatusKind.localSaveFailed,
+      localErrorMessage: 'Unable to save changes on this device.',
+    );
+    await tester.pump();
+    expect(find.text('Unable to save locally'), findsOneWidget);
+    expect(find.text('Saved locally'), findsNothing);
+    expect(find.text('All changes synced'), findsNothing);
+  });
+
+  testWidgets(
+      'SettingsScreen retains sync diagnostics and manual retry outside the dashboard',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    var retryTapped = 0;
+    final syncNotifier = ValueNotifier(
+      const SyncUiState(
+        health: SyncHealth.error,
+        kind: SyncStatusKind.failed,
+        pendingCount: 2,
+        failedCount: 1,
+        errorMessage:
+            'Supabase RLS denied sync on "habits". Your changes are saved on this device.',
+      ),
+    );
+    addTearDown(syncNotifier.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: SettingsScreen(
+          syncListenable: syncNotifier,
+          onRetrySync: () => retryTapped++,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saved locally'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Synchronization details'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Retry sync'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry sync'), findsOneWidget);
+    expect(find.text('Synchronization details'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Synchronization details'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Synchronization details'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Supabase RLS denied sync on "habits"'),
+      findsOneWidget,
+    );
+
+    await tester.ensureVisible(find.text('Retry sync'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retry sync'));
+    await tester.pump();
+    expect(retryTapped, 1);
   });
 }

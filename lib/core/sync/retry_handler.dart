@@ -109,6 +109,43 @@ class RetryHandler {
       );
     }
 
+    if (error is StorageException) {
+      final code = error.statusCode ?? '';
+      final lower = error.message.toLowerCase();
+      if (code == '403' ||
+          code == '401' ||
+          lower.contains('row-level security') ||
+          lower.contains('unauthorized')) {
+        return const SyncErrorClassification(
+          kind: SyncFailureKind.rlsDenied,
+          isRetryable: false,
+          isConnectivityFailure: false,
+          userMessage:
+              'Storage access denied for profile image. Saved locally on this device.',
+          sanitizedDetail: 'storage_rls_denied',
+        );
+      }
+      if (code == '404' || lower.contains('bucket not found')) {
+        return const SyncErrorClassification(
+          kind: SyncFailureKind.missingTable,
+          isRetryable: false,
+          isConnectivityFailure: false,
+          userMessage:
+              'Profile image storage bucket not configured yet. Saved locally.',
+          sanitizedDetail: 'storage_bucket_missing',
+        );
+      }
+      if (code.startsWith('5') || code == '429' || code == '408') {
+        return SyncErrorClassification(
+          kind: SyncFailureKind.serverTransient,
+          isRetryable: true,
+          isConnectivityFailure: false,
+          userMessage: 'Cloud storage busy. Image saved locally and will retry.',
+          sanitizedDetail: 'storage_transient_$code',
+        );
+      }
+    }
+
     if (error is PostgrestException) {
       final code = error.code ?? '';
       final lower = error.message.toLowerCase();
