@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'header_action_button.dart';
 
 /// Groups the notification and settings buttons for placement on the right

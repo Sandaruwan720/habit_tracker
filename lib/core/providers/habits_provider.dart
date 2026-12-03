@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/analytics/domain/habit_analytics.dart';
@@ -14,19 +15,35 @@ enum HabitsStatus { idle, loading, loaded, error }
 class HabitsProvider extends ChangeNotifier {
   HabitsProvider({
     HabitsRepository? repository,
-    Future<void> Function()? onSync,
-    String Function()? userIdProvider,
+    this._onSync,
+    this._userIdProvider,
+    Stream<String>? remoteSyncStream,
   })  : _repo = repository ??
             HabitsRepositoryImpl(
               local: HabitsLocalDatasource(),
               remote: HabitsRemoteDatasource(),
-            ),
-        _onSync = onSync,
-        _userIdProvider = userIdProvider;
+            ) {
+    if (remoteSyncStream != null) {
+      _remoteSub = remoteSyncStream.listen((syncedUserId) {
+        try {
+          if (_userId == syncedUserId) {
+            refreshFromLocal();
+          }
+        } catch (_) {}
+      });
+    }
+  }
 
   final HabitsRepository _repo;
   final Future<void> Function()? _onSync;
   final String Function()? _userIdProvider;
+  StreamSubscription<String>? _remoteSub;
+
+  @override
+  void dispose() {
+    _remoteSub?.cancel();
+    super.dispose();
+  }
 
   // ── State ───────────────────────────────────────────────────────────────────
 
@@ -96,15 +113,25 @@ class HabitsProvider extends ChangeNotifier {
     _setLoading();
     try {
       final userId = _userId;
-      // Sync with Supabase first (push pending + pull latest) when online.
-      await _syncSilently();
       _habits = await _repo.getHabits(userId);
       _allLogs = await _repo.getUserLogs(userId);
       _rebuildTodayLogs();
       _setLoaded();
+      unawaited(_syncSilently());
     } catch (e) {
       _setError(e.toString());
     }
+  }
+
+  /// Refreshes UI directly from local SQLite without toggling loading spinner.
+  Future<void> refreshFromLocal() async {
+    try {
+      final userId = _userId;
+      _habits = await _repo.getHabits(userId);
+      _allLogs = await _repo.getUserLogs(userId);
+      _rebuildTodayLogs();
+      _setLoaded();
+    } catch (_) {}
   }
 
   void _rebuildTodayLogs() {

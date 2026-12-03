@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/tasks/data/datasources/tasks_local_datasource.dart';
@@ -11,16 +12,31 @@ enum TasksStatus { idle, loading, loaded, error }
 class TasksProvider extends ChangeNotifier {
   TasksProvider({
     TasksRepository? repository,
-    Future<void> Function()? onSync,
-    String Function()? userIdProvider,
-  })  : _repo = repository ??
-            TasksRepositoryImpl(local: TasksLocalDatasource()),
-        _onSync = onSync,
-        _userIdProvider = userIdProvider;
+    this._onSync,
+    this._userIdProvider,
+    Stream<String>? remoteSyncStream,
+  }) : _repo = repository ?? TasksRepositoryImpl(local: TasksLocalDatasource()) {
+    if (remoteSyncStream != null) {
+      _remoteSub = remoteSyncStream.listen((syncedUserId) {
+        try {
+          if (_userId == syncedUserId) {
+            refreshFromLocal();
+          }
+        } catch (_) {}
+      });
+    }
+  }
 
   final TasksRepository _repo;
   final Future<void> Function()? _onSync;
   final String Function()? _userIdProvider;
+  StreamSubscription<String>? _remoteSub;
+
+  @override
+  void dispose() {
+    _remoteSub?.cancel();
+    super.dispose();
+  }
 
   TasksStatus _status = TasksStatus.idle;
   List<TaskEntity> _tasks = [];
@@ -91,11 +107,21 @@ class TasksProvider extends ChangeNotifier {
       _tasks = await _repo.getTasks(userId);
       _status = TasksStatus.loaded;
       notifyListeners();
+      unawaited(_syncSilently());
     } catch (e) {
       _status = TasksStatus.error;
       _errorMessage = e.toString();
       notifyListeners();
     }
+  }
+
+  Future<void> refreshFromLocal() async {
+    try {
+      final userId = _userId;
+      _tasks = await _repo.getTasks(userId);
+      _status = TasksStatus.loaded;
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> addTask({

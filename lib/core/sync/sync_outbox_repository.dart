@@ -1,0 +1,340 @@
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
+import '../database/database_helper.dart';
+import 'sync_outbox_item.dart';
+
+/// Persistent transactional outbox & per-owner sync cursor repository.
+class SyncOutboxRepository {
+  SyncOutboxRepository({Future<Database> Function()? dbProvider})
+      : _dbProvider = dbProvider ?? (() => DatabaseHelper.database);
+
+  final Future<Database> Function() _dbProvider;
+  static const _uuid = Uuid();
+
+  Future<Database> get _db => _dbProvider();
+
+  static int _entityOrder(String entity) {
+    switch (entity) {
+      case 'habits':
+        return 0;
+      case 'tasks':
+        return 1;
+      case 'habit_logs':
+        return 2;
+      default:
+        return 3;
+    }
+  }
+
+  /// Enqueues or coalesces an operation inside the same SQLite transaction as
+  /// the domain write so local data and sync tasks are strictly atomic.
+  Future<void> enqueueInTransaction(
+    Transaction txn, {
+    required String userId,
+    required String entity,
+    required String recordId,
+    required SyncOperationType operationType,
+    required Map<String, Object?> payload,
+    required int baseVersion,
+    DateTime? now,
+  }) async {
+    final ts = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final existingPending = await txn.query(
+      'sync_outbox',
+      where: 'user_id = ? AND entity = ? AND record_id = ? AND status = ?',
+      whereArgs: [userId, entity, recordId, SyncQueueStatus.pending.value],
+      orderBy: 'created_at DESC',
+      limit: 1,
+    );
+
+    if (existingPending.isNotEmpty) {
+      final opId = existingPending.first['operation_id'] as String;
+      await txn.update(
+        'sync_outbox',
+        {
+          'operation_type': operationType.value,
+          'payload': jsonEncode(payload),
+          'base_version': baseVersion,
+          'updated_at': ts,
+          'next_retry_at': null,
+          'last_error': null,
+        },
+        where: 'operation_id = ?',
+        whereArgs: [opId],
+      );
+      return;
+    }
+
+    await txn.insert('sync_outbox', {
+      'operation_id': _uuid.v4(),
+      'record_id': recordId,
+      'user_id': userId,
+      'entity': entity,
+      'operation_type': operationType.value,
+      'payload': jsonEncode(payload),
+      'base_version': baseVersion,
+      'created_at': ts,
+      'updated_at': ts,
+      'status': SyncQueueStatus.pending.value,
+      'retry_count': 0,
+      'last_error': null,
+      'next_retry_at': null,
+    });
+  }
+
+  /// Recovers any tasks stuck in `syncing` after an unexpected app termination.
+  Future<void> recoverInterruptedSyncing(String userId) async {
+    final db = await _db;
+    await db.update(
+      'sync_outbox',
+      {
+        'status': SyncQueueStatus.pending.value,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'user_id = ? AND status = ?',
+      whereArgs: [userId, SyncQueueStatus.syncing.value],
+    );
+  }
+
+  /// Returns due pending operations in parent-first dependency order.
+  Future<List<SyncOutboxItem>> getDuePendingItems(
+    String userId, {
+    DateTime? now,
+    int limit = 25,
+  }) async {
+    final db = await _db;
+    final refIso = (now ?? DateTime.now()).toUtc().toIso8601String();
+    final rows = await db.query(
+      'sync_outbox',
+      where:
+          'user_id = ? AND status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)',
+      whereArgs: [userId, SyncQueueStatus.pending.value, refIso],
+      orderBy: 'created_at ASC',
+      limit: limit * 2,
+    );
+    final items = rows.map(SyncOutboxItem.fromMap).toList()
+      ..sort((a, b) {
+        final depCmp =
+            _entityOrder(a.entity).compareTo(_entityOrder(b.entity));
+        if (depCmp != 0) return depCmp;
+        return a.createdAt.compareTo(b.createdAt);
+      });
+    return items.length > limit ? items.sublist(0, limit) : items;
+  }
+
+  Future<void> markSyncing(String operationId) async {
+    final db = await _db;
+    await db.update(
+      'sync_outbox',
+      {
+        'status': SyncQueueStatus.syncing.value,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'operation_id = ?',
+      whereArgs: [operationId],
+    );
+  }
+
+  /// Marks an outbox operation as confirmed synced and clears `sync_pending`
+  /// on the domain row ONLY if no newer outbox item was queued while uploading.
+  Future<void> markSynced(SyncOutboxItem item) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.update(
+        'sync_outbox',
+        {
+          'status': SyncQueueStatus.synced.value,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+          'last_error': null,
+          'next_retry_at': null,
+        },
+        where: 'operation_id = ?',
+        whereArgs: [item.operationId],
+      );
+
+      final newerPending = await txn.query(
+        'sync_outbox',
+        columns: ['operation_id'],
+        where: 'user_id = ? AND entity = ? AND record_id = ? AND status IN (?, ?)',
+        whereArgs: [
+          item.userId,
+          item.entity,
+          item.recordId,
+          SyncQueueStatus.pending.value,
+          SyncQueueStatus.syncing.value,
+        ],
+        limit: 1,
+      );
+
+      if (newerPending.isEmpty) {
+        await txn.update(
+          item.entity,
+          {'sync_pending': 0},
+          where: 'id = ? AND user_id = ? AND version <= ?',
+          whereArgs: [item.recordId, item.userId, item.baseVersion],
+        );
+      }
+    });
+  }
+
+  Future<void> scheduleRetry(
+    String operationId, {
+    required int retryCount,
+    required DateTime nextRetryAt,
+    required String error,
+  }) async {
+    final db = await _db;
+    await db.update(
+      'sync_outbox',
+      {
+        'status': SyncQueueStatus.pending.value,
+        'retry_count': retryCount,
+        'next_retry_at': nextRetryAt.toUtc().toIso8601String(),
+        'last_error': error,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'operation_id = ?',
+      whereArgs: [operationId],
+    );
+  }
+
+  Future<void> markFailed(
+    String operationId, {
+    required int retryCount,
+    required String error,
+  }) async {
+    final db = await _db;
+    await db.update(
+      'sync_outbox',
+      {
+        'status': SyncQueueStatus.failed.value,
+        'retry_count': retryCount,
+        'last_error': error,
+        'next_retry_at': null,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'operation_id = ?',
+      whereArgs: [operationId],
+    );
+  }
+
+  /// Resets failed or deferred items back to immediate pending on manual retry.
+  Future<void> retryFailedAndDeferred(String userId) async {
+    final db = await _db;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    await db.update(
+      'sync_outbox',
+      {
+        'status': SyncQueueStatus.pending.value,
+        'next_retry_at': null,
+        'updated_at': nowIso,
+      },
+      where: 'user_id = ? AND status IN (?, ?)',
+      whereArgs: [
+        userId,
+        SyncQueueStatus.failed.value,
+        SyncQueueStatus.pending.value,
+      ],
+    );
+  }
+
+  Future<SyncQueueCounts> getCounts(String userId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      'SELECT status, COUNT(*) AS cnt FROM sync_outbox '
+      'WHERE user_id = ? AND status != ? GROUP BY status',
+      [userId, SyncQueueStatus.synced.value],
+    );
+    int pending = 0;
+    int syncing = 0;
+    int failed = 0;
+    int conflict = 0;
+    for (final row in rows) {
+      final status = row['status'] as String?;
+      final cnt = (row['cnt'] as num?)?.toInt() ?? 0;
+      if (status == SyncQueueStatus.pending.value) pending = cnt;
+      if (status == SyncQueueStatus.syncing.value) syncing = cnt;
+      if (status == SyncQueueStatus.failed.value) failed = cnt;
+      if (status == SyncQueueStatus.conflict.value) conflict = cnt;
+    }
+    return SyncQueueCounts(
+      pending: pending,
+      syncing: syncing,
+      failed: failed,
+      conflict: conflict,
+    );
+  }
+
+  Future<List<SyncOutboxItem>> getAllItemsForUser(String userId) async {
+    final db = await _db;
+    final rows = await db.query(
+      'sync_outbox',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      orderBy: 'created_at ASC',
+    );
+    return rows.map(SyncOutboxItem.fromMap).toList();
+  }
+
+  Future<void> cleanupConfirmedSynced(
+    String userId, {
+    Duration retention = const Duration(days: 7),
+  }) async {
+    final db = await _db;
+    final cutoff = DateTime.now().toUtc().subtract(retention).toIso8601String();
+    await db.delete(
+      'sync_outbox',
+      where: 'user_id = ? AND status = ? AND updated_at < ?',
+      whereArgs: [userId, SyncQueueStatus.synced.value, cutoff],
+    );
+  }
+
+  Future<bool> hasFailedParentHabit(String userId, String habitId) async {
+    final db = await _db;
+    final rows = await db.query(
+      'sync_outbox',
+      columns: ['operation_id'],
+      where: 'user_id = ? AND entity = ? AND record_id = ? AND status IN (?, ?, ?)',
+      whereArgs: [
+        userId,
+        'habits',
+        habitId,
+        SyncQueueStatus.pending.value,
+        SyncQueueStatus.syncing.value,
+        SyncQueueStatus.failed.value,
+      ],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  // ── Per-owner durable cursors ──────────────────────────────────────────────
+
+  Future<String?> getCursor(String userId) async {
+    final db = await _db;
+    final rows = await db.query(
+      'sync_cursors',
+      columns: ['cursor_at'],
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['cursor_at'] as String?;
+  }
+
+  Future<void> saveCursor(String userId, DateTime cursorAt) async {
+    final db = await _db;
+    await db.insert(
+      'sync_cursors',
+      {
+        'user_id': userId,
+        'cursor_at': cursorAt.toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+}

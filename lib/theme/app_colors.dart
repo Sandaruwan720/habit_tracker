@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Centralized color palette for the Habit Tracker app.
 /// Dark-mode optimized with glassmorphism-friendly surface colors.

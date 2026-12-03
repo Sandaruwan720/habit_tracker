@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_text_styles.dart';
 
 /// Top header bar — welcome message, live search bar, pending notifications, quick add, profile.
 class TopDashboardHeader extends StatelessWidget {
@@ -70,7 +71,10 @@ class TopDashboardHeader extends StatelessWidget {
               ),
               TextSpan(
                 text: '👋',
-                style: TextStyle(fontSize: isCompact ? 16 : 20),
+                style: TextStyle(
+                  fontFamily: emojiFontFamily,
+                  fontSize: isCompact ? 16 : 20,
+                ),
               ),
             ],
           ),

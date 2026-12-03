@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/providers/habits_provider.dart';
@@ -251,7 +251,7 @@ class HabitDetailScreen extends StatelessWidget {
               const SizedBox(height: 18),
 
               // ── Recent Logs ─────────────────────────────────────────────────
-              Container(
+              Ink(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: const Color(0xFF111827),

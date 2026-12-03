@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -54,7 +54,7 @@ Future<void> main() async {
 
   runApp(HabitTrackerApp(
     syncListenable: syncManager.state,
-    onRetrySync: () => syncManager.syncNow(),
+    onRetrySync: () => syncManager.syncNow(forceRetryFailed: true),
   ));
 }
 
@@ -95,13 +95,19 @@ class HabitTrackerApp extends StatelessWidget {
           ChangeNotifierProvider<HabitsProvider>.value(value: habitsProvider!)
         else
           ChangeNotifierProvider<HabitsProvider>(
-            create: (_) => HabitsProvider(onSync: () => syncManager.syncNow()),
+            create: (_) => HabitsProvider(
+              onSync: () => syncManager.syncNow(),
+              remoteSyncStream: syncManager.onRemoteChangesApplied,
+            ),
           ),
         if (tasksProvider != null)
           ChangeNotifierProvider<TasksProvider>.value(value: tasksProvider!)
         else
           ChangeNotifierProvider<TasksProvider>(
-            create: (_) => TasksProvider(onSync: () => syncManager.syncNow()),
+            create: (_) => TasksProvider(
+              onSync: () => syncManager.syncNow(),
+              remoteSyncStream: syncManager.onRemoteChangesApplied,
+            ),
           ),
       ],
       child: app,

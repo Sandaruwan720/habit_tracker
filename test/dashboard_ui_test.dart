@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:habit_tracker/core/database/sync_manager.dart';
 import 'package:habit_tracker/core/providers/habits_provider.dart';
@@ -7,7 +7,10 @@ import 'package:habit_tracker/features/habits/domain/entities/habit_entity.dart'
 import 'package:habit_tracker/features/habits/domain/repositories/habits_repository.dart';
 import 'package:habit_tracker/features/tasks/domain/entities/task_entity.dart';
 import 'package:habit_tracker/features/tasks/domain/repositories/tasks_repository.dart';
+import 'package:habit_tracker/pages/app_shell.dart';
+import 'package:habit_tracker/pages/daily_progress_screen.dart';
 import 'package:habit_tracker/pages/dashboard_page.dart';
+import 'package:habit_tracker/pages/progress_analytics_screen.dart';
 import 'package:habit_tracker/theme/app_theme.dart';
 import 'package:habit_tracker/widgets/dashboard/dashboard_empty_state.dart';
 import 'package:habit_tracker/widgets/dashboard/dashboard_loading_skeleton.dart';
@@ -139,6 +142,25 @@ Widget _wrapDashboard({
 }
 
 void main() {
+  testWidgets('Dashboard loading skeleton fits a narrow viewport',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.dark,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: true),
+        child: child!,
+      ),
+      home: const Scaffold(body: DashboardLoadingSkeleton()),
+    ));
+
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Dashboard renders first-use empty state when no habits or tasks',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1280, 900);
@@ -345,5 +367,78 @@ void main() {
     expect(find.text('Unable to load dashboard'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.byType(DashboardLoadingSkeleton), findsNothing);
+  });
+
+  testWidgets(
+      'DailyProgressScreen, ProgressAnalyticsScreen, and SettingsScreen render without overflow or ListTile assertions',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    final habitsProvider = HabitsProvider(
+      repository: _InMemoryHabitsRepo(initialHabits: [
+        HabitEntity(
+          id: 'h1',
+          userId: 'u1',
+          name: 'Drink Water',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ]),
+      userIdProvider: () => 'u1',
+    );
+    final tasksProvider = TasksProvider(
+      repository: _InMemoryTasksRepo(),
+      userIdProvider: () => 'u1',
+    );
+    await habitsProvider.loadHabits();
+    await tasksProvider.loadTasks();
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<HabitsProvider>.value(value: habitsProvider),
+          ChangeNotifierProvider<TasksProvider>.value(value: tasksProvider),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const DailyProgressScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<HabitsProvider>.value(value: habitsProvider),
+          ChangeNotifierProvider<TasksProvider>.value(value: tasksProvider),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const ProgressAnalyticsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Progress & Calendar'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<HabitsProvider>.value(value: habitsProvider),
+          ChangeNotifierProvider<TasksProvider>.value(value: tasksProvider),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const SettingsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsOneWidget);
   });
 }

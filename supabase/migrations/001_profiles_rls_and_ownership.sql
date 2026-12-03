@@ -4,6 +4,16 @@
 -- Safe to re-run (idempotent).
 -- ─────────────────────────────────────────────────────────────────────────────
 
+-- ── 0. Ensure updated_at trigger function exists ─────────────────────────────
+
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 -- ── 1. Profiles table ────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS public.profiles (
@@ -49,20 +59,35 @@ ON CONFLICT (user_id) DO NOTHING;
 DO $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'habits_user_id_id_unique'
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.habits'::regclass
+      AND conname = 'habits_user_id_id_unique'
   ) THEN
     ALTER TABLE public.habits
       ADD CONSTRAINT habits_user_id_id_unique UNIQUE (user_id, id);
   END IF;
 
   IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'habit_logs_owner_habit_fk'
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.habit_logs'::regclass
+      AND conname = 'habit_logs_owner_habit_fk'
   ) THEN
     ALTER TABLE public.habit_logs
       ADD CONSTRAINT habit_logs_owner_habit_fk
       FOREIGN KEY (user_id, habit_id)
       REFERENCES public.habits(user_id, id)
-      ON DELETE CASCADE;
+      ON DELETE CASCADE NOT VALID;
+  END IF;
+
+  -- Preserve historical rows while enforcing ownership on new changes.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.habit_logs AS log
+    WHERE NOT EXISTS (
+      SELECT 1 FROM public.habits AS habit
+      WHERE habit.id = log.habit_id AND habit.user_id = log.user_id
+    )
+  ) THEN
+    ALTER TABLE public.habit_logs VALIDATE CONSTRAINT habit_logs_owner_habit_fk;
   END IF;
 END $$;
 

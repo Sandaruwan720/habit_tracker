@@ -1,5 +1,5 @@
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'progress_ring_painter.dart';
@@ -360,13 +360,20 @@ class CalendarCard extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              Text(
-                '21 days ✓',
-                style: GoogleFonts.plusJakartaSans(
-                  color: const Color(0xFF22C55E),
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '21 days',
+                    style: GoogleFonts.plusJakartaSans(
+                      color: const Color(0xFF22C55E),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 3),
+                  const Icon(Icons.check, color: Color(0xFF22C55E), size: 10),
+                ],
               ),
             ],
           ),

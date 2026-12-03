@@ -31,11 +31,12 @@ class HabitsRepositoryImpl implements HabitsRepository {
 
   @override
   Future<HabitEntity> createHabit(HabitEntity habit) async {
-    final now = DateTime.now();
+    final now = DateTime.now().toUtc();
     final withId = habit.copyWith(
-      id: _uuid.v4(),
+      id: habit.id.isEmpty ? _uuid.v4() : habit.id,
       createdAt: now,
       updatedAt: now,
+      version: 1,
     );
     final model = HabitModel.fromEntity(withId, syncPending: true);
     await local.insertOrReplaceHabit(model);
@@ -44,7 +45,10 @@ class HabitsRepositoryImpl implements HabitsRepository {
 
   @override
   Future<HabitEntity> updateHabit(HabitEntity habit) async {
-    final updated = habit.copyWith(updatedAt: DateTime.now());
+    final updated = habit.copyWith(
+      updatedAt: DateTime.now().toUtc(),
+      version: habit.version + 1,
+    );
     final model = HabitModel.fromEntity(updated, syncPending: true);
     await local.insertOrReplaceHabit(model);
     return updated;
@@ -79,14 +83,15 @@ class HabitsRepositoryImpl implements HabitsRepository {
 
   @override
   Future<HabitLogEntity> logCompletion(HabitLogEntity log) async {
-    final now = DateTime.now();
+    final now = DateTime.now().toUtc();
     final withId = HabitLogEntity(
-      id: _uuid.v4(),
+      id: log.id.isEmpty ? _uuid.v4() : log.id,
       habitId: log.habitId,
       userId: log.userId,
-      completedAt: log.completedAt,
+      completedAt: log.completedAt.toUtc(),
       note: log.note,
       updatedAt: now,
+      version: log.version,
     );
     await local.insertOrReplaceLog(
         HabitLogModel.fromEntity(withId, syncPending: true));
@@ -102,34 +107,35 @@ class HabitsRepositoryImpl implements HabitsRepository {
 
   @override
   Future<void> syncAll() async {
-    await _pushPending();
-    await _pullDelta();
+    final userId = remote.currentUserId;
+    await _pushPending(userId);
+    await _pullDelta(userId);
   }
 
-  Future<void> _pushPending() async {
-    final habits = await local.getPendingHabits();
+  Future<void> _pushPending(String userId) async {
+    final habits = await local.getPendingHabits(userId: userId);
     for (final h in habits) {
       await remote.upsertHabit(h);
-      await local.markHabitSynced(h.id);
+      await local.markHabitSynced(h);
     }
 
-    final logs = await local.getPendingLogs();
+    final logs = await local.getPendingLogs(userId: userId);
     for (final l in logs) {
       await remote.upsertLog(l);
-      await local.markLogSynced(l.id);
+      await local.markLogSynced(l);
     }
   }
 
-  Future<void> _pullDelta() async {
+  Future<void> _pullDelta(String userId) async {
     // Pull without a cursor for simplicity — the SyncManager handles cursors.
-    final remoteHabits = await remote.getHabitsSince(null);
+    final remoteHabits = await remote.getHabitsSince(null, userId: userId);
     for (final h in remoteHabits) {
-      await local.insertOrReplaceHabit(h);
+      await local.mergeRemoteHabit(h);
     }
 
-    final remoteLogs = await remote.getLogsSince(null);
+    final remoteLogs = await remote.getLogsSince(null, userId: userId);
     for (final l in remoteLogs) {
-      await local.insertOrReplaceLog(l);
+      await local.mergeRemoteLog(l);
     }
   }
 }

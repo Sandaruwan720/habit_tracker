@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import '../theme/app_text_styles.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -73,7 +74,7 @@ class _DailyProgressScreenState extends State<DailyProgressScreen> {
               // ── App Bar ───────────────────────────────────────────────────
               SliverAppBar(
                 backgroundColor: const Color(0xFF0A0E1A),
-                expandedHeight: 160,
+                expandedHeight: 168,
                 pinned: true,
                 flexibleSpace: FlexibleSpaceBar(
                   titlePadding:
@@ -87,7 +88,7 @@ class _DailyProgressScreenState extends State<DailyProgressScreen> {
                     ),
                   ),
                   background: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 60, 20, 60),
+                    padding: const EdgeInsets.fromLTRB(20, 40, 20, 48),
                     child: _ProgressHeader(provider: provider),
                   ),
                 ),
@@ -275,31 +276,37 @@ class _ProgressHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 16),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              pct == 100
-                  ? '🎉 All done!'
-                  : '$done of $total completed',
-              style: GoogleFonts.plusJakartaSans(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                pct == 100
+                    ? '🎉 All done!'
+                    : '$done of $total completed',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.plusJakartaSans(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ).withEmojiFallback(),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              pct == 100
-                  ? 'Amazing! Keep the streak going.'
-                  : 'Keep going — you\'re doing great!',
-              style: GoogleFonts.plusJakartaSans(
-                color: const Color(0xFF94A3B8),
-                fontSize: 13,
+              const SizedBox(height: 4),
+              Text(
+                pct == 100
+                    ? 'Amazing! Keep the streak going.'
+                    : 'Keep going — you\'re doing great!',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.plusJakartaSans(
+                  color: const Color(0xFF94A3B8),
+                  fontSize: 13,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );

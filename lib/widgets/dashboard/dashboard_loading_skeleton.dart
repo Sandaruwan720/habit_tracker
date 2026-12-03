@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../theme/app_colors.dart';
 
@@ -17,6 +17,7 @@ class DashboardLoadingSkeleton extends StatelessWidget {
       double? width,
       required double height,
       double radius = 16,
+      bool showValue = true,
     }) {
       Widget w = Container(
         width: width,
@@ -29,6 +30,8 @@ class DashboardLoadingSkeleton extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment:
+              showValue ? MainAxisAlignment.start : MainAxisAlignment.center,
           children: [
             Container(
               width: 80,
@@ -38,15 +41,17 @@ class DashboardLoadingSkeleton extends StatelessWidget {
                 borderRadius: BorderRadius.circular(6),
               ),
             ),
-            const SizedBox(height: 12),
-            Container(
-              width: 140,
-              height: 20,
-              decoration: BoxDecoration(
-                color: c.subtleFill,
-                borderRadius: BorderRadius.circular(6),
+            if (showValue) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: 140,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: c.subtleFill,
+                  borderRadius: BorderRadius.circular(6),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       );
@@ -65,7 +70,7 @@ class DashboardLoadingSkeleton extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            box(height: 54, radius: 14),
+            box(height: 54, radius: 14, showValue: false),
             const SizedBox(height: 18),
             if (isMobile)
               GridView.count(

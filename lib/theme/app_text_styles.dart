@@ -1,6 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
+
+const emojiFontFamily = 'Noto Color Emoji';
+
+extension EmojiFontFallback on TextStyle {
+  TextStyle withEmojiFallback() => copyWith(
+        fontFamilyFallback: [...?fontFamilyFallback, emojiFontFamily],
+      );
+}
 
 /// App-wide text styles using Google Fonts (Plus Jakarta Sans).
 class AppTextStyles {

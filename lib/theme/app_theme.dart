@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
+import 'app_text_styles.dart';
 
 /// Material 3 ThemeData configuration for the Habit Tracker app.
 class AppTheme {
@@ -23,7 +24,7 @@ class AppTheme {
       extensions: const [AppThemeColors.dark],
       textTheme: GoogleFonts.plusJakartaSansTextTheme(
         ThemeData.dark().textTheme,
-      ),
+      ).apply(fontFamilyFallback: const [emojiFontFamily]),
       iconTheme: const IconThemeData(color: AppColors.textSecondary),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
@@ -51,7 +52,7 @@ class AppTheme {
       extensions: const [AppThemeColors.light],
       textTheme: GoogleFonts.plusJakartaSansTextTheme(
         ThemeData.light().textTheme,
-      ),
+      ).apply(fontFamilyFallback: const [emojiFontFamily]),
       iconTheme: const IconThemeData(color: Color(0xFF475569)),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,

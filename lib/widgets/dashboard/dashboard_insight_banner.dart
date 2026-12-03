@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/database/sync_manager.dart';
 import '../../theme/app_colors.dart';
@@ -89,9 +89,14 @@ class DashboardInsightBanner extends StatelessWidget {
               }
               final isError = state.health == SyncHealth.error;
               final bannerColor = isError ? c.error : c.pending;
+              final pendingSuffix = state.pendingCount > 0
+                  ? ' (${state.pendingCount} pending)'
+                  : '';
               final title = isError
-                  ? 'Sync paused due to a connection or server error.'
-                  : 'Offline with cached data • Changes are queued locally.';
+                  ? (state.errorMessage?.isNotEmpty == true
+                      ? state.errorMessage!
+                      : 'Synchronization failed$pendingSuffix. Local changes are safe.')
+                  : 'Offline with cached data$pendingSuffix • Changes are queued locally.';
               return Container(
                 margin: const EdgeInsets.only(top: 10),
                 padding:
@@ -161,37 +166,52 @@ class _SyncStatusPill extends StatelessWidget {
     late final IconData icon;
     late final String label;
 
-    switch (state.health) {
-      case SyncHealth.synced:
+    switch (state.resolvedKind) {
+      case SyncStatusKind.allSavedLocally:
+        color = c.completion;
+        icon = Icons.save_outlined;
+        label = 'All changes saved locally';
+        break;
+      case SyncStatusKind.pending:
+        color = c.pending;
+        icon = Icons.cloud_upload_outlined;
+        label = state.pendingCount > 0
+            ? 'Sync pending (${state.pendingCount})'
+            : 'Sync pending';
+        break;
+      case SyncStatusKind.synced:
         color = c.completion;
         icon = Icons.cloud_done_outlined;
-        label = 'Online • Synced';
+        label = 'All changes synchronized';
         break;
-      case SyncHealth.syncing:
+      case SyncStatusKind.syncing:
         color = c.accent;
         icon = Icons.sync_rounded;
-        label = 'Syncing...';
+        label = 'Synchronizing...';
         break;
-      case SyncHealth.offline:
+      case SyncStatusKind.offline:
         color = c.pending;
         icon = Icons.cloud_off_rounded;
-        label = 'Offline • Saved locally';
+        label = state.pendingCount > 0
+            ? 'Offline • ${state.pendingCount} queued'
+            : 'Offline • Saved locally';
         break;
-      case SyncHealth.error:
+      case SyncStatusKind.failed:
         color = c.error;
         icon = Icons.sync_problem_rounded;
-        label = 'Sync issue • Retry';
+        label = 'Sync failed • Retry';
         break;
     }
 
+    final canTap = state.health == SyncHealth.error ||
+        state.health == SyncHealth.synced ||
+        state.resolvedKind == SyncStatusKind.pending;
+
     return Semantics(
-      button: state.health == SyncHealth.error || state.health == SyncHealth.synced,
+      button: canTap,
       label: 'Sync status: $label',
       child: InkWell(
-        onTap: state.health == SyncHealth.error ||
-                state.health == SyncHealth.synced
-            ? onRetry
-            : null,
+        onTap: canTap ? onRetry : null,
         borderRadius: BorderRadius.circular(20),
         child: Container(
           constraints: const BoxConstraints(minHeight: 34),

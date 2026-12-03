@@ -12,6 +12,7 @@ class HabitEntity {
     required this.createdAt,
     required this.updatedAt,
     this.isDeleted = false,
+    this.version = 1,
   });
 
   final String id;
@@ -25,6 +26,7 @@ class HabitEntity {
   final DateTime createdAt;
   final DateTime updatedAt;
   final bool isDeleted;
+  final int version;
 
   HabitEntity copyWith({
     String? id,
@@ -38,6 +40,7 @@ class HabitEntity {
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? isDeleted,
+    int? version,
   }) {
     return HabitEntity(
       id: id ?? this.id,
@@ -51,6 +54,7 @@ class HabitEntity {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       isDeleted: isDeleted ?? this.isDeleted,
+      version: version ?? this.version,
     );
   }
 }
@@ -65,6 +69,7 @@ class HabitLogEntity {
     this.note,
     required this.updatedAt,
     this.isDeleted = false,
+    this.version = 1,
   });
 
   final String id;
@@ -74,4 +79,5 @@ class HabitLogEntity {
   final String? note;
   final DateTime updatedAt;
   final bool isDeleted;
+  final int version;
 }

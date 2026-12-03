@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Paints a circular progress arc — used in the hero illustration cards.
 class ProgressRingPainter extends CustomPainter {

@@ -75,16 +75,61 @@ class LoginController extends ChangeNotifier {
 
   // ── Auth flows ─────────────────────────────────────────────────────────────
 
-  Future<void> signIn(String email, String password) async {
+  Future<void> signIn(String email, String password) =>
+      _signIn(email, password, saveRememberedEmail: true);
+
+  /// Debug-only administrative test login for testing without manual typing.
+  Future<void> signInAsAdmin() async {
+    if (!kDebugMode || isLoading) return;
+    _setLoading();
+    try {
+      await _repo.signInWithEmail(
+        AppConfig.adminTestEmail,
+        AppConfig.adminTestPassword,
+      );
+      _setSuccess();
+    } catch (e) {
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('invalid login') || msg.contains('invalid credentials')) {
+        // Attempt first-time provisioning if the admin test account doesn't exist yet.
+        try {
+          await _repo.signUpWithEmail(
+            AppConfig.adminTestEmail,
+            AppConfig.adminTestPassword,
+          );
+          if (Supabase.instance.client.auth.currentSession != null) {
+            _setSuccess();
+          } else {
+            _setError(
+              'Admin account created, but email confirmation is ON. '
+              'Confirm ${AppConfig.adminTestEmail} in Supabase Dashboard → Authentication → Users.',
+            );
+          }
+        } catch (signUpError) {
+          _setError(_friendlyError(signUpError));
+        }
+      } else {
+        _setError(_friendlyError(e));
+      }
+    }
+  }
+
+  Future<void> _signIn(
+    String email,
+    String password, {
+    required bool saveRememberedEmail,
+  }) async {
     _setLoading();
     try {
       final trimmedEmail = email.trim();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_kRememberMeKey, _rememberMe);
-      if (_rememberMe) {
-        await prefs.setString(_kRememberedEmailKey, trimmedEmail);
-      } else {
-        await prefs.remove(_kRememberedEmailKey);
+      if (saveRememberedEmail) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(_kRememberMeKey, _rememberMe);
+        if (_rememberMe) {
+          await prefs.setString(_kRememberedEmailKey, trimmedEmail);
+        } else {
+          await prefs.remove(_kRememberedEmailKey);
+        }
       }
       await _repo.signInWithEmail(trimmedEmail, password);
       _setSuccess();
@@ -120,42 +165,6 @@ class LoginController extends ChangeNotifier {
       _setSuccess();
     } catch (e) {
       _setError(_friendlyError(e));
-    }
-  }
-
-  /// Debug-only administrative test login for testing without manual typing.
-  Future<void> signInAsAdmin() async {
-    if (!kDebugMode) return;
-    _setLoading();
-    try {
-      await _repo.signInWithEmail(
-        AppConfig.adminTestEmail,
-        AppConfig.adminTestPassword,
-      );
-      _setSuccess();
-    } catch (e) {
-      final msg = e.toString().toLowerCase();
-      if (msg.contains('invalid login') || msg.contains('invalid credentials')) {
-        // Attempt first-time provisioning if the admin test account doesn't exist yet.
-        try {
-          await _repo.signUpWithEmail(
-            AppConfig.adminTestEmail,
-            AppConfig.adminTestPassword,
-          );
-          if (Supabase.instance.client.auth.currentSession != null) {
-            _setSuccess();
-          } else {
-            _setError(
-              'Admin account created, but email confirmation is ON. '
-              'Confirm ${AppConfig.adminTestEmail} in Supabase Dashboard → Authentication → Users.',
-            );
-          }
-        } catch (signUpError) {
-          _setError(_friendlyError(signUpError));
-        }
-      } else {
-        _setError(_friendlyError(e));
-      }
     }
   }
 

@@ -19,11 +19,12 @@ class TasksRepositoryImpl implements TasksRepository {
 
   @override
   Future<TaskEntity> createTask(TaskEntity task) async {
-    final now = DateTime.now();
+    final now = DateTime.now().toUtc();
     final withId = task.copyWith(
-      id: _uuid.v4(),
+      id: task.id.isEmpty ? _uuid.v4() : task.id,
       createdAt: now,
       updatedAt: now,
+      version: 1,
     );
     await local.insertOrReplaceTask(TaskModel.fromEntity(withId, syncPending: true));
     return withId;
@@ -31,7 +32,10 @@ class TasksRepositoryImpl implements TasksRepository {
 
   @override
   Future<TaskEntity> updateTask(TaskEntity task) async {
-    final updated = task.copyWith(updatedAt: DateTime.now());
+    final updated = task.copyWith(
+      updatedAt: DateTime.now().toUtc(),
+      version: task.version + 1,
+    );
     await local.insertOrReplaceTask(TaskModel.fromEntity(updated, syncPending: true));
     return updated;
   }

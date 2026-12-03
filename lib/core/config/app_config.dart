@@ -15,7 +15,7 @@ class AppConfig {
   static const String supabaseUrl = 'https://omhxptrgxkfrqpmbharb.supabase.co';
 
   /// Your Supabase anon/public key
-  static const String supabaseAnonKey = 'sb_publishable_Nfo09ie_RUfuKpzqFMoQ5g_tA0_skoN';
+  static const String supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9taHhwdHJneGtmcnFwbWJoYXJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1MDMxNjUsImV4cCI6MjExMTA3OTE2NX0.M9OojAvvxgo6RlgGl5l4GEAED-14i0cH_udv7vYarjc';
 
   // ---------------------------------------------------------------------------
   // Sync

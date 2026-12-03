@@ -1,10 +1,26 @@
 import 'package:sqflite/sqflite.dart';
 import '../../../../core/database/database_helper.dart';
+import '../../../../core/sync/conflict_resolution_service.dart';
+import '../../../../core/sync/sync_outbox_item.dart';
+import '../../../../core/sync/sync_outbox_repository.dart';
 import '../models/task_model.dart';
 
-/// Local SQLite CRUD operations for one-time tasks.
+/// Transactional local-first SQLite operations for one-time tasks.
 class TasksLocalDatasource {
-  Future<Database> get _db => DatabaseHelper.database;
+  TasksLocalDatasource({
+    Future<Database> Function()? dbProvider,
+    SyncOutboxRepository? outbox,
+    ConflictResolutionService? conflictResolver,
+  })  : _dbProvider = dbProvider ?? (() => DatabaseHelper.database),
+        _outbox = outbox ?? SyncOutboxRepository(dbProvider: dbProvider),
+        _conflictResolver = conflictResolver ??
+            ConflictResolutionService(dbProvider: dbProvider);
+
+  final Future<Database> Function() _dbProvider;
+  final SyncOutboxRepository _outbox;
+  final ConflictResolutionService _conflictResolver;
+
+  Future<Database> get _db => _dbProvider();
 
   Future<List<TaskModel>> getTasks(String userId) async {
     final db = await _db;
@@ -19,42 +35,94 @@ class TasksLocalDatasource {
 
   Future<void> insertOrReplaceTask(TaskModel task) async {
     final db = await _db;
-    await db.insert(
-      'tasks',
-      task.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    final row = task.toMap();
+    if (task.syncPending == 0) {
+      await db.insert(
+        'tasks',
+        row,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      return;
+    }
+
+    await db.transaction((txn) async {
+      await txn.insert(
+        'tasks',
+        row,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await _outbox.enqueueInTransaction(
+        txn,
+        userId: task.userId,
+        entity: 'tasks',
+        recordId: task.id,
+        operationType: task.isDeleted == 1
+            ? SyncOperationType.delete
+            : SyncOperationType.upsert,
+        payload: row,
+        baseVersion: task.version,
+      );
+    });
   }
 
   Future<void> softDeleteTask(String id) async {
     final db = await _db;
-    await db.update(
-      'tasks',
-      {
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'tasks',
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) return;
+      final existing = TaskModel.fromMap(rows.single);
+      final nextVersion = existing.version + 1;
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      final updatedRow = {
+        ...existing.toMap(),
         'is_deleted': 1,
         'sync_pending': 1,
-        'updated_at': DateTime.now().toIso8601String(),
-      },
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+        'updated_at': nowIso,
+        'version': nextVersion,
+      };
+      await txn.update(
+        'tasks',
+        updatedRow,
+        where: 'id = ? AND user_id = ?',
+        whereArgs: [id, existing.userId],
+      );
+      await _outbox.enqueueInTransaction(
+        txn,
+        userId: existing.userId,
+        entity: 'tasks',
+        recordId: id,
+        operationType: SyncOperationType.delete,
+        payload: updatedRow,
+        baseVersion: nextVersion,
+      );
+    });
   }
 
-  Future<void> markTaskSynced(String id) async {
-    final db = await _db;
-    await db.update(
-      'tasks',
-      {'sync_pending': 0},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-  }
+  Future<void> markTaskSynced(TaskModel task) =>
+      DatabaseHelper.markSnapshotSynced(
+        'tasks',
+        task.toMap(),
+        (row) => TaskModel.fromMap(row).toMap(),
+      );
+
+  Future<ConflictResolutionOutcome> mergeRemoteTask(TaskModel task) =>
+      _conflictResolver.mergeRemoteRecord(
+        table: 'tasks',
+        remoteRow: task.toMap(),
+      );
 
   Future<List<TaskModel>> getPendingTasks({String? userId}) async {
     final db = await _db;
     final rows = await db.query(
       'tasks',
-      where: userId != null ? 'sync_pending = 1 AND user_id = ?' : 'sync_pending = 1',
+      where: userId != null
+          ? 'sync_pending = 1 AND user_id = ?'
+          : 'sync_pending = 1',
       whereArgs: userId != null ? [userId] : null,
     );
     return rows.map(TaskModel.fromMap).toList();

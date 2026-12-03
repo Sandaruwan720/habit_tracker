@@ -18,6 +18,7 @@ class HabitModel {
     required this.updatedAt,
     required this.isDeleted,
     required this.syncPending,
+    this.version = 1,
   });
 
   final String id;
@@ -32,6 +33,7 @@ class HabitModel {
   final String updatedAt;
   final int isDeleted;     // 0 | 1
   final int syncPending;   // 0 | 1
+  final int version;
 
   // ── Conversions ────────────────────────────────────────────────────────────
 
@@ -40,14 +42,15 @@ class HabitModel {
         userId: map['user_id'] as String,
         name: map['name'] as String,
         description: map['description'] as String?,
-        color: map['color'] as int? ?? 0xFF22C55E,
+        color: (map['color'] as num?)?.toInt() ?? 0xFF22C55E,
         icon: map['icon'] as String? ?? 'check_circle',
         frequency: map['frequency'] as String? ?? 'daily',
-        targetCount: map['target_count'] as int? ?? 1,
+        targetCount: (map['target_count'] as num?)?.toInt() ?? 1,
         createdAt: map['created_at'] as String,
         updatedAt: map['updated_at'] as String,
-        isDeleted: map['is_deleted'] as int? ?? 0,
-        syncPending: map['sync_pending'] as int? ?? 1,
+        isDeleted: (map['is_deleted'] as num?)?.toInt() ?? 0,
+        syncPending: (map['sync_pending'] as num?)?.toInt() ?? 1,
+        version: (map['version'] as num?)?.toInt() ?? 1,
       );
 
   /// Build from a Supabase row (bool fields, DateTime strings).
@@ -56,14 +59,15 @@ class HabitModel {
         userId: map['user_id'] as String,
         name: map['name'] as String,
         description: map['description'] as String?,
-        color: map['color'] as int? ?? 0xFF22C55E,
+        color: (map['color'] as num?)?.toInt() ?? 0xFF22C55E,
         icon: map['icon'] as String? ?? 'check_circle',
         frequency: map['frequency'] as String? ?? 'daily',
-        targetCount: map['target_count'] as int? ?? 1,
+        targetCount: (map['target_count'] as num?)?.toInt() ?? 1,
         createdAt: map['created_at'] as String,
         updatedAt: map['updated_at'] as String,
         isDeleted: (map['is_deleted'] as bool? ?? false) ? 1 : 0,
         syncPending: 0,
+        version: (map['version'] as num?)?.toInt() ?? 1,
       );
 
   Map<String, dynamic> toMap() => {
@@ -79,9 +83,10 @@ class HabitModel {
         'updated_at': updatedAt,
         'is_deleted': isDeleted,
         'sync_pending': syncPending,
+        'version': version,
       };
 
-  Map<String, dynamic> toSupabaseMap() => {
+  Map<String, dynamic> toSupabaseMap({bool includeVersion = true}) => {
         'id': id,
         'user_id': userId,
         'name': name,
@@ -93,6 +98,7 @@ class HabitModel {
         'created_at': createdAt,
         'updated_at': updatedAt,
         'is_deleted': isDeleted == 1,
+        if (includeVersion) 'version': version,
       };
 
   HabitEntity toEntity() => HabitEntity(
@@ -107,6 +113,7 @@ class HabitModel {
         createdAt: DateTime.parse(createdAt),
         updatedAt: DateTime.parse(updatedAt),
         isDeleted: isDeleted == 1,
+        version: version,
       );
 
   factory HabitModel.fromEntity(HabitEntity e, {bool syncPending = true}) =>
@@ -123,6 +130,7 @@ class HabitModel {
         updatedAt: e.updatedAt.toIso8601String(),
         isDeleted: e.isDeleted ? 1 : 0,
         syncPending: syncPending ? 1 : 0,
+        version: e.version,
       );
 }
 
@@ -140,6 +148,7 @@ class HabitLogModel {
     required this.updatedAt,
     required this.isDeleted,
     required this.syncPending,
+    this.version = 1,
   });
 
   final String id;
@@ -150,6 +159,7 @@ class HabitLogModel {
   final String updatedAt;
   final int isDeleted;
   final int syncPending;
+  final int version;
 
   factory HabitLogModel.fromMap(Map<String, dynamic> map) => HabitLogModel(
         id: map['id'] as String,
@@ -158,8 +168,9 @@ class HabitLogModel {
         completedAt: map['completed_at'] as String,
         note: map['note'] as String?,
         updatedAt: map['updated_at'] as String,
-        isDeleted: map['is_deleted'] as int? ?? 0,
-        syncPending: map['sync_pending'] as int? ?? 1,
+        isDeleted: (map['is_deleted'] as num?)?.toInt() ?? 0,
+        syncPending: (map['sync_pending'] as num?)?.toInt() ?? 1,
+        version: (map['version'] as num?)?.toInt() ?? 1,
       );
 
   factory HabitLogModel.fromSupabase(Map<String, dynamic> map) => HabitLogModel(
@@ -171,6 +182,7 @@ class HabitLogModel {
         updatedAt: map['updated_at'] as String,
         isDeleted: (map['is_deleted'] as bool? ?? false) ? 1 : 0,
         syncPending: 0,
+        version: (map['version'] as num?)?.toInt() ?? 1,
       );
 
   Map<String, dynamic> toMap() => {
@@ -182,9 +194,10 @@ class HabitLogModel {
         'updated_at': updatedAt,
         'is_deleted': isDeleted,
         'sync_pending': syncPending,
+        'version': version,
       };
 
-  Map<String, dynamic> toSupabaseMap() => {
+  Map<String, dynamic> toSupabaseMap({bool includeVersion = true}) => {
         'id': id,
         'habit_id': habitId,
         'user_id': userId,
@@ -192,6 +205,7 @@ class HabitLogModel {
         'note': note,
         'updated_at': updatedAt,
         'is_deleted': isDeleted == 1,
+        if (includeVersion) 'version': version,
       };
 
   HabitLogEntity toEntity() => HabitLogEntity(
@@ -202,6 +216,7 @@ class HabitLogModel {
         note: note,
         updatedAt: DateTime.parse(updatedAt),
         isDeleted: isDeleted == 1,
+        version: version,
       );
 
   factory HabitLogModel.fromEntity(HabitLogEntity e,
@@ -215,5 +230,6 @@ class HabitLogModel {
         updatedAt: e.updatedAt.toIso8601String(),
         isDeleted: e.isDeleted ? 1 : 0,
         syncPending: syncPending ? 1 : 0,
+        version: e.version,
       );
 }

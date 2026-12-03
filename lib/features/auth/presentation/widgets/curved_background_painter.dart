@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Clips the right hero panel with a smooth organic S-curve on its left edge,
 /// creating the signature split-panel wave separator.

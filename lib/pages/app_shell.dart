@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -20,7 +20,10 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final user = Supabase.instance.client.auth.currentUser;
+    User? user;
+    try {
+      user = Supabase.instance.client.auth.currentUser;
+    } catch (_) {}
 
     return Scaffold(
       backgroundColor: const Color(0xFF0B0F17),
@@ -70,26 +73,32 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 16),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      user?.email ?? 'Not signed in',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user?.email ?? 'Not signed in',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Signed in with Supabase',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: const Color(0xFF64748B),
-                        fontSize: 13,
+                      const SizedBox(height: 4),
+                      Text(
+                        'Signed in with Supabase',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          color: const Color(0xFF64748B),
+                          fontSize: 13,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -193,26 +202,27 @@ class SettingsScreen extends StatelessWidget {
     Color labelColor = const Color(0xFFE2E8F0),
     VoidCallback? onTap,
   }) =>
-      Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        decoration: BoxDecoration(
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
           color: const Color(0xFF1E293B),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFF334155)),
-        ),
-        child: ListTile(
-          leading: Icon(icon, color: iconColor, size: 22),
-          title: Text(label,
-              style: GoogleFonts.plusJakartaSans(
-                  color: labelColor,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500)),
-          trailing: trailing ??
-              const Icon(Icons.chevron_right_rounded,
-                  color: Color(0xFF475569)),
-          onTap: onTap,
           shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12)),
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: Color(0xFF334155)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            leading: Icon(icon, color: iconColor, size: 22),
+            title: Text(label,
+                style: GoogleFonts.plusJakartaSans(
+                    color: labelColor,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500)),
+            trailing: trailing ??
+                const Icon(Icons.chevron_right_rounded,
+                    color: Color(0xFF475569)),
+            onTap: onTap,
+          ),
         ),
       );
 }

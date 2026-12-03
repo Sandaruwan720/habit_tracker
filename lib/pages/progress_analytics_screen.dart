@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../core/providers/habits_provider.dart';
@@ -152,26 +152,32 @@ class _ProgressAnalyticsScreenState extends State<ProgressAnalyticsScreen> {
                           icon: const Icon(Icons.chevron_left_rounded,
                               color: Colors.white),
                         ),
-                        Column(
-                          children: [
-                            Text(
-                              '${_monthNames[_month - 1]} $_year',
-                              style: GoogleFonts.plusJakartaSans(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Text(
+                                '${_monthNames[_month - 1]} $_year',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.plusJakartaSans(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                            Text(
-                              monthEligible == 0
-                                  ? 'No scheduled occurrences'
-                                  : '$monthCompleted / $monthEligible occurrences done',
-                              style: GoogleFonts.plusJakartaSans(
-                                color: AppColors.textMuted,
-                                fontSize: 11,
+                              Text(
+                                monthEligible == 0
+                                    ? 'No scheduled occurrences'
+                                    : '$monthCompleted / $monthEligible occurrences done',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.plusJakartaSans(
+                                  color: AppColors.textMuted,
+                                  fontSize: 11,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         IconButton(
                           onPressed: () => _shiftMonth(1),
@@ -243,7 +249,9 @@ class _ProgressAnalyticsScreenState extends State<ProgressAnalyticsScreen> {
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: AppColors.glassBorder),
                 ),
-                child: Column(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -317,6 +325,7 @@ class _ProgressAnalyticsScreenState extends State<ProgressAnalyticsScreen> {
                         );
                       }),
                   ],
+                  ),
                 ),
               ),
             ],
@@ -448,7 +457,9 @@ class _DayDetailCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.glassBorder),
       ),
-      child: Column(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -501,6 +512,7 @@ class _DayDetailCard extends StatelessWidget {
             }),
           ],
         ],
+        ),
       ),
     );
   }

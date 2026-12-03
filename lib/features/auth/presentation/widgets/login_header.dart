@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../theme/app_text_styles.dart';
 
 /// Animated logo + welcome text displayed at the top of the auth panel.
 class LoginHeader extends StatelessWidget {
@@ -42,7 +43,7 @@ class LoginHeader extends StatelessWidget {
             fontWeight: FontWeight.w800,
             letterSpacing: -0.8,
             height: 1.1,
-          ),
+          ).withEmojiFallback(),
         )
             .animate()
             .fadeIn(duration: 600.ms, delay: 150.ms)

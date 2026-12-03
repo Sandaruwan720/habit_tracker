@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import '../theme/app_text_styles.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -362,7 +363,7 @@ class _DashboardPageState extends State<DashboardPage> {
           style: GoogleFonts.plusJakartaSans(
             color: c.textPrimary,
             fontWeight: FontWeight.w700,
-          ),
+          ).withEmojiFallback(),
         ),
         content: totalRemaining == 0
             ? Text(

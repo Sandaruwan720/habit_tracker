@@ -15,6 +15,7 @@ class TaskModel {
     required this.updatedAt,
     required this.isDeleted,
     required this.syncPending,
+    this.version = 1,
   });
 
   final String id;
@@ -29,6 +30,7 @@ class TaskModel {
   final String updatedAt;
   final int isDeleted;
   final int syncPending;
+  final int version;
 
   static String? _formatDateOnly(DateTime? dt) {
     if (dt == null) return null;
@@ -43,14 +45,15 @@ class TaskModel {
         userId: map['user_id'] as String,
         title: map['title'] as String,
         description: map['description'] as String?,
-        priority: map['priority'] as int? ?? 2,
+        priority: (map['priority'] as num?)?.toInt() ?? 2,
         dueOn: map['due_on'] as String?,
         completedAt: map['completed_at'] as String?,
         status: map['status'] as String? ?? 'pending',
         createdAt: map['created_at'] as String,
         updatedAt: map['updated_at'] as String,
-        isDeleted: map['is_deleted'] as int? ?? 0,
-        syncPending: map['sync_pending'] as int? ?? 1,
+        isDeleted: (map['is_deleted'] as num?)?.toInt() ?? 0,
+        syncPending: (map['sync_pending'] as num?)?.toInt() ?? 1,
+        version: (map['version'] as num?)?.toInt() ?? 1,
       );
 
   factory TaskModel.fromSupabase(Map<String, dynamic> map) => TaskModel(
@@ -58,7 +61,7 @@ class TaskModel {
         userId: map['user_id'] as String,
         title: map['title'] as String,
         description: map['description'] as String?,
-        priority: map['priority'] as int? ?? 2,
+        priority: (map['priority'] as num?)?.toInt() ?? 2,
         dueOn: map['due_on'] as String?,
         completedAt: map['completed_at'] as String?,
         status: map['status'] as String? ?? 'pending',
@@ -66,6 +69,7 @@ class TaskModel {
         updatedAt: map['updated_at'] as String,
         isDeleted: (map['is_deleted'] as bool? ?? false) ? 1 : 0,
         syncPending: 0,
+        version: (map['version'] as num?)?.toInt() ?? 1,
       );
 
   Map<String, dynamic> toMap() => {
@@ -81,9 +85,10 @@ class TaskModel {
         'updated_at': updatedAt,
         'is_deleted': isDeleted,
         'sync_pending': syncPending,
+        'version': version,
       };
 
-  Map<String, dynamic> toSupabaseMap() => {
+  Map<String, dynamic> toSupabaseMap({bool includeVersion = true}) => {
         'id': id,
         'user_id': userId,
         'title': title,
@@ -95,6 +100,7 @@ class TaskModel {
         'created_at': createdAt,
         'updated_at': updatedAt,
         'is_deleted': isDeleted == 1,
+        if (includeVersion) 'version': version,
       };
 
   TaskEntity toEntity() => TaskEntity(
@@ -109,6 +115,7 @@ class TaskModel {
         createdAt: DateTime.parse(createdAt),
         updatedAt: DateTime.parse(updatedAt),
         isDeleted: isDeleted == 1,
+        version: version,
       );
 
   factory TaskModel.fromEntity(TaskEntity e, {bool syncPending = true}) =>
@@ -125,5 +132,6 @@ class TaskModel {
         updatedAt: e.updatedAt.toIso8601String(),
         isDeleted: e.isDeleted ? 1 : 0,
         syncPending: syncPending ? 1 : 0,
+        version: e.version,
       );
 }

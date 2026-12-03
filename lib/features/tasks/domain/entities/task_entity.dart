@@ -12,6 +12,7 @@ class TaskEntity {
     required this.createdAt,
     required this.updatedAt,
     this.isDeleted = false,
+    this.version = 1,
   });
 
   final String id;
@@ -25,6 +26,7 @@ class TaskEntity {
   final DateTime createdAt;
   final DateTime updatedAt;
   final bool isDeleted;
+  final int version;
 
   bool get isCompleted => status == 'completed';
 
@@ -67,6 +69,7 @@ class TaskEntity {
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? isDeleted,
+    int? version,
   }) {
     return TaskEntity(
       id: id ?? this.id,
@@ -82,6 +85,7 @@ class TaskEntity {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       isDeleted: isDeleted ?? this.isDeleted,
+      version: version ?? this.version,
     );
   }
 }
