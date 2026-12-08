@@ -15,7 +15,7 @@ class DatabaseHelper {
   DatabaseHelper._();
 
   static const String _dbName = 'habit_flow.db';
-  static const int _dbVersion = 4;
+  static const int _dbVersion = 5;
   static const Uuid _uuid = Uuid();
 
   static Database? _db;
@@ -105,34 +105,40 @@ class DatabaseHelper {
     // habits ------------------------------------------------------------------
     batch.execute('''
       CREATE TABLE habits (
-        id            TEXT PRIMARY KEY,
-        user_id       TEXT NOT NULL,
-        name          TEXT NOT NULL,
-        description   TEXT,
-        color         INTEGER DEFAULT 4284717203,
-        icon          TEXT    DEFAULT 'check_circle',
-        frequency     TEXT    DEFAULT 'daily',
-        target_count  INTEGER DEFAULT 1,
-        created_at    TEXT NOT NULL,
-        updated_at    TEXT NOT NULL,
-        is_deleted    INTEGER DEFAULT 0,
-        sync_pending  INTEGER DEFAULT 1,
-        version       INTEGER NOT NULL DEFAULT 1
+        id              TEXT PRIMARY KEY,
+        user_id         TEXT NOT NULL,
+        name            TEXT NOT NULL,
+        description     TEXT,
+        color           INTEGER DEFAULT 4284717203,
+        icon            TEXT    DEFAULT 'check_circle',
+        frequency       TEXT    DEFAULT 'daily',
+        target_count    INTEGER DEFAULT 1,
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL,
+        deleted_at      TEXT,
+        last_synced_at  TEXT,
+        server_revision INTEGER NOT NULL DEFAULT 0,
+        is_deleted      INTEGER DEFAULT 0,
+        sync_pending    INTEGER DEFAULT 1,
+        version         INTEGER NOT NULL DEFAULT 1
       )
     ''');
 
     // habit_logs --------------------------------------------------------------
     batch.execute('''
       CREATE TABLE habit_logs (
-        id            TEXT PRIMARY KEY,
-        habit_id      TEXT NOT NULL,
-        user_id       TEXT NOT NULL,
-        completed_at  TEXT NOT NULL,
-        note          TEXT,
-        updated_at    TEXT NOT NULL,
-        is_deleted    INTEGER DEFAULT 0,
-        sync_pending  INTEGER DEFAULT 1,
-        version       INTEGER NOT NULL DEFAULT 1,
+        id              TEXT PRIMARY KEY,
+        habit_id        TEXT NOT NULL,
+        user_id         TEXT NOT NULL,
+        completed_at    TEXT NOT NULL,
+        note            TEXT,
+        updated_at      TEXT NOT NULL,
+        deleted_at      TEXT,
+        last_synced_at  TEXT,
+        server_revision INTEGER NOT NULL DEFAULT 0,
+        is_deleted      INTEGER DEFAULT 0,
+        sync_pending    INTEGER DEFAULT 1,
+        version         INTEGER NOT NULL DEFAULT 1,
         FOREIGN KEY (habit_id) REFERENCES habits(id)
       )
     ''');
@@ -140,19 +146,22 @@ class DatabaseHelper {
     // tasks -------------------------------------------------------------------
     batch.execute('''
       CREATE TABLE tasks (
-        id            TEXT PRIMARY KEY,
-        user_id       TEXT NOT NULL,
-        title         TEXT NOT NULL,
-        description   TEXT,
-        priority      INTEGER DEFAULT 2,
-        due_on        TEXT,
-        completed_at  TEXT,
-        status        TEXT    DEFAULT 'pending',
-        created_at    TEXT NOT NULL,
-        updated_at    TEXT NOT NULL,
-        is_deleted    INTEGER DEFAULT 0,
-        sync_pending  INTEGER DEFAULT 1,
-        version       INTEGER NOT NULL DEFAULT 1
+        id              TEXT PRIMARY KEY,
+        user_id         TEXT NOT NULL,
+        title           TEXT NOT NULL,
+        description     TEXT,
+        priority        INTEGER DEFAULT 2,
+        due_on          TEXT,
+        completed_at    TEXT,
+        status          TEXT    DEFAULT 'pending',
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL,
+        deleted_at      TEXT,
+        last_synced_at  TEXT,
+        server_revision INTEGER NOT NULL DEFAULT 0,
+        is_deleted      INTEGER DEFAULT 0,
+        sync_pending    INTEGER DEFAULT 1,
+        version         INTEGER NOT NULL DEFAULT 1
       )
     ''');
 
@@ -162,6 +171,9 @@ class DatabaseHelper {
     batch.execute('CREATE INDEX idx_logs_habit ON habit_logs(habit_id)');
     batch.execute('CREATE INDEX idx_logs_user ON habit_logs(user_id)');
     batch.execute('CREATE INDEX idx_logs_sync ON habit_logs(sync_pending)');
+    batch.execute(
+        'CREATE UNIQUE INDEX idx_logs_unique_occurrence '
+        'ON habit_logs(user_id, habit_id, completed_at) WHERE is_deleted = 0');
     batch.execute(
         'CREATE INDEX idx_tasks_user_status ON tasks(user_id, status, due_on)');
     batch.execute('CREATE INDEX idx_tasks_sync ON tasks(sync_pending)');
@@ -235,6 +247,7 @@ class DatabaseHelper {
         notification_sound             INTEGER NOT NULL DEFAULT 1,
         notification_vibration         INTEGER NOT NULL DEFAULT 1,
         auto_sync_enabled              INTEGER NOT NULL DEFAULT 1,
+        wifi_only_sync                 INTEGER NOT NULL DEFAULT 0,
         app_lock_enabled               INTEGER NOT NULL DEFAULT 0,
         biometrics_enabled             INTEGER NOT NULL DEFAULT 0,
         created_at                     TEXT NOT NULL,
@@ -249,19 +262,21 @@ class DatabaseHelper {
   static Future<void> _createSyncInfrastructure(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS sync_outbox (
-        operation_id   TEXT PRIMARY KEY,
-        record_id      TEXT NOT NULL,
-        user_id        TEXT NOT NULL,
-        entity         TEXT NOT NULL,
-        operation_type TEXT NOT NULL,
-        payload        TEXT NOT NULL,
-        base_version   INTEGER NOT NULL DEFAULT 1,
-        created_at     TEXT NOT NULL,
-        updated_at     TEXT NOT NULL,
-        status         TEXT NOT NULL DEFAULT 'pending',
-        retry_count    INTEGER NOT NULL DEFAULT 0,
-        last_error     TEXT,
-        next_retry_at  TEXT
+        operation_id      TEXT PRIMARY KEY,
+        record_id         TEXT NOT NULL,
+        user_id           TEXT NOT NULL,
+        entity            TEXT NOT NULL,
+        operation_type    TEXT NOT NULL,
+        payload           TEXT NOT NULL,
+        base_payload      TEXT,
+        base_version      INTEGER NOT NULL DEFAULT 1,
+        created_at        TEXT NOT NULL,
+        updated_at        TEXT NOT NULL,
+        last_attempted_at TEXT,
+        status            TEXT NOT NULL DEFAULT 'pending',
+        retry_count       INTEGER NOT NULL DEFAULT 0,
+        last_error        TEXT,
+        next_retry_at     TEXT
       )
     ''');
 
@@ -276,9 +291,10 @@ class DatabaseHelper {
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS sync_cursors (
-        user_id    TEXT PRIMARY KEY,
-        cursor_at  TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        user_id         TEXT PRIMARY KEY,
+        cursor_at       TEXT NOT NULL,
+        cursor_revision INTEGER NOT NULL DEFAULT 0,
+        updated_at      TEXT NOT NULL
       )
     ''');
 
@@ -392,6 +408,59 @@ class DatabaseHelper {
     if (oldVersion < 4) {
       await _createProfileAndPreferencesTables(db);
     }
+
+    if (oldVersion < 5) {
+      await db.transaction((txn) async {
+        for (final table in const ['habits', 'habit_logs', 'tasks']) {
+          await _addColumnIfMissing(
+            txn,
+            table: table,
+            column: 'deleted_at',
+            definition: 'TEXT',
+          );
+          await _addColumnIfMissing(
+            txn,
+            table: table,
+            column: 'last_synced_at',
+            definition: 'TEXT',
+          );
+          await _addColumnIfMissing(
+            txn,
+            table: table,
+            column: 'server_revision',
+            definition: 'INTEGER NOT NULL DEFAULT 0',
+          );
+        }
+        await _addColumnIfMissing(
+          txn,
+          table: 'user_preferences',
+          column: 'wifi_only_sync',
+          definition: 'INTEGER NOT NULL DEFAULT 0',
+        );
+        await _addColumnIfMissing(
+          txn,
+          table: 'sync_outbox',
+          column: 'base_payload',
+          definition: 'TEXT',
+        );
+        await _addColumnIfMissing(
+          txn,
+          table: 'sync_outbox',
+          column: 'last_attempted_at',
+          definition: 'TEXT',
+        );
+        await _addColumnIfMissing(
+          txn,
+          table: 'sync_cursors',
+          column: 'cursor_revision',
+          definition: 'INTEGER NOT NULL DEFAULT 0',
+        );
+        await txn.execute(
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_logs_unique_occurrence '
+          'ON habit_logs(user_id, habit_id, completed_at) WHERE is_deleted = 0',
+        );
+      });
+    }
   }
 
   static Future<void> _addColumnIfMissing(
@@ -490,9 +559,55 @@ class DatabaseHelper {
     });
   }
 
+  /// Returns summarized local SQLite record counts for [userId].
+  static Future<LocalStorageStats> getLocalStorageStats(String userId) async {
+    final db = await database;
+    Future<int> countWhere(String table, String where) async {
+      final rows = await db.rawQuery(
+        'SELECT COUNT(*) AS cnt FROM $table WHERE $where',
+        [userId],
+      );
+      return (rows.first['cnt'] as num?)?.toInt() ?? 0;
+    }
+
+    final habitsCount = await countWhere('habits', 'user_id = ? AND is_deleted = 0');
+    final logsCount =
+        await countWhere('habit_logs', 'user_id = ? AND is_deleted = 0');
+    final tasksCount = await countWhere('tasks', 'user_id = ? AND is_deleted = 0');
+    final outboxRows = await db.rawQuery(
+      "SELECT COUNT(*) AS cnt FROM sync_outbox WHERE user_id = ? AND status != 'synced'",
+      [userId],
+    );
+    final pendingOutboxCount = (outboxRows.first['cnt'] as num?)?.toInt() ?? 0;
+
+    return LocalStorageStats(
+      habitsCount: habitsCount,
+      logsCount: logsCount,
+      tasksCount: tasksCount,
+      pendingOutboxCount: pendingOutboxCount,
+    );
+  }
+
   /// Closes the database — call during app teardown if needed.
   static Future<void> close() async {
     await _db?.close();
     _db = null;
   }
+}
+
+/// Summary of locally persisted SQLite records for a single user.
+class LocalStorageStats {
+  const LocalStorageStats({
+    this.habitsCount = 0,
+    this.logsCount = 0,
+    this.tasksCount = 0,
+    this.pendingOutboxCount = 0,
+  });
+
+  final int habitsCount;
+  final int logsCount;
+  final int tasksCount;
+  final int pendingOutboxCount;
+
+  int get totalRecords => habitsCount + logsCount + tasksCount;
 }

@@ -37,7 +37,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _FakeConnectivity extends ConnectivityService {
-  _FakeConnectivity({bool online = true}) : _online = online;
+  _FakeConnectivity({this._online = true});
   bool _online;
   final _ctrl = StreamController<bool>.broadcast();
 

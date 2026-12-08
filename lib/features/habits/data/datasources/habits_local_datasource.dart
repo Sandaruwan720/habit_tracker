@@ -48,6 +48,15 @@ class HabitsLocalDatasource {
     }
 
     await db.transaction((txn) async {
+      final existingRows = await txn.query(
+        'habits',
+        where: 'id = ? AND user_id = ?',
+        whereArgs: [habit.id, habit.userId],
+        limit: 1,
+      );
+      final isNew = existingRows.isEmpty;
+      final basePayload = isNew ? null : existingRows.first;
+
       await txn.insert(
         'habits',
         row,
@@ -60,8 +69,9 @@ class HabitsLocalDatasource {
         recordId: habit.id,
         operationType: habit.isDeleted == 1
             ? SyncOperationType.delete
-            : SyncOperationType.upsert,
+            : (isNew ? SyncOperationType.create : SyncOperationType.update),
         payload: row,
+        basePayload: basePayload,
         baseVersion: habit.version,
       );
     });
@@ -83,6 +93,7 @@ class HabitsLocalDatasource {
       final updatedRow = {
         ...existing.toMap(),
         'is_deleted': 1,
+        'deleted_at': nowIso,
         'sync_pending': 1,
         'updated_at': nowIso,
         'version': nextVersion,
@@ -100,6 +111,7 @@ class HabitsLocalDatasource {
         recordId: id,
         operationType: SyncOperationType.delete,
         payload: updatedRow,
+        basePayload: existing.toMap(),
         baseVersion: nextVersion,
       );
     });
@@ -195,6 +207,15 @@ class HabitsLocalDatasource {
     }
 
     await db.transaction((txn) async {
+      final existingRows = await txn.query(
+        'habit_logs',
+        where: 'id = ? AND user_id = ?',
+        whereArgs: [log.id, log.userId],
+        limit: 1,
+      );
+      final isNew = existingRows.isEmpty;
+      final basePayload = isNew ? null : existingRows.first;
+
       await txn.insert(
         'habit_logs',
         row,
@@ -207,8 +228,9 @@ class HabitsLocalDatasource {
         recordId: log.id,
         operationType: log.isDeleted == 1
             ? SyncOperationType.delete
-            : SyncOperationType.upsert,
+            : (isNew ? SyncOperationType.create : SyncOperationType.update),
         payload: row,
+        basePayload: basePayload,
         baseVersion: log.version,
       );
     });
@@ -230,6 +252,7 @@ class HabitsLocalDatasource {
       final updatedRow = {
         ...existing.toMap(),
         'is_deleted': 1,
+        'deleted_at': nowIso,
         'sync_pending': 1,
         'updated_at': nowIso,
         'version': nextVersion,
@@ -247,6 +270,7 @@ class HabitsLocalDatasource {
         recordId: id,
         operationType: SyncOperationType.delete,
         payload: updatedRow,
+        basePayload: existing.toMap(),
         baseVersion: nextVersion,
       );
     });

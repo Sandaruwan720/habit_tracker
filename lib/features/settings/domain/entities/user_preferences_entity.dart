@@ -32,6 +32,7 @@ class UserPreferencesEntity {
     this.notificationSound = true,
     this.notificationVibration = true,
     this.autoSyncEnabled = true,
+    this.wifiOnlySync = false,
     this.appLockEnabled = false,
     this.biometricsEnabled = false,
     required this.createdAt,
@@ -69,6 +70,7 @@ class UserPreferencesEntity {
   final bool notificationSound;
   final bool notificationVibration;
   final bool autoSyncEnabled;
+  final bool wifiOnlySync;
   final bool appLockEnabled;
   final bool biometricsEnabled;
   final DateTime createdAt;
@@ -126,6 +128,7 @@ class UserPreferencesEntity {
     bool? notificationSound,
     bool? notificationVibration,
     bool? autoSyncEnabled,
+    bool? wifiOnlySync,
     bool? appLockEnabled,
     bool? biometricsEnabled,
     DateTime? createdAt,
@@ -168,6 +171,7 @@ class UserPreferencesEntity {
       notificationVibration:
           notificationVibration ?? this.notificationVibration,
       autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
+      wifiOnlySync: wifiOnlySync ?? this.wifiOnlySync,
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
       biometricsEnabled: biometricsEnabled ?? this.biometricsEnabled,
       createdAt: createdAt ?? this.createdAt,

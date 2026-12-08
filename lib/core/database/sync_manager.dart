@@ -35,6 +35,7 @@ enum SyncStatusKind {
   syncing,
   synced,
   failed,
+  authRequired,
   localSaveFailed,
 }
 
@@ -48,6 +49,7 @@ class SyncUiState {
     this.pendingCount = 0,
     this.failedCount = 0,
     this.conflictCount = 0,
+    this.wifiOnlyPaused = false,
   });
 
   final SyncHealth health;
@@ -58,6 +60,7 @@ class SyncUiState {
   final int pendingCount;
   final int failedCount;
   final int conflictCount;
+  final bool wifiOnlyPaused;
 
   SyncStatusKind get resolvedKind {
     if (kind != null) return kind!;
@@ -89,11 +92,12 @@ class SyncManager with WidgetsBindingObserver {
     AvatarImageService? avatarService,
     SyncOutboxRepository? outbox,
     RetryHandler? retryHandler,
-    String? Function()? userIdProvider,
-    Future<bool> Function()? ensureValidSession,
-    Stream<String?>? authUserIdStream,
-    bool observeLifecycle = true,
-  })  : tasksLocal = tasksLocal ?? TasksLocalDatasource(),
+    this._userIdProvider,
+    this._ensureValidSession,
+    this._authUserIdStream,
+    this._observeLifecycle = true,
+    this.enableRealtime = true,
+  }) : tasksLocal = tasksLocal ?? TasksLocalDatasource(),
         tasksRemote = tasksRemote ?? TasksRemoteDatasource(),
         profileLocal = profileLocal ?? ProfileLocalDatasource(),
         profileRemote = profileRemote ?? ProfileRemoteDatasource(),
@@ -101,11 +105,7 @@ class SyncManager with WidgetsBindingObserver {
         preferencesRemote = preferencesRemote ?? PreferencesRemoteDatasource(),
         avatarService = avatarService ?? AvatarImageService(),
         outbox = outbox ?? SyncOutboxRepository(),
-        retryHandler = retryHandler ?? RetryHandler(),
-        _userIdProvider = userIdProvider,
-        _ensureValidSession = ensureValidSession,
-        _authUserIdStream = authUserIdStream,
-        _observeLifecycle = observeLifecycle;
+        retryHandler = retryHandler ?? RetryHandler();
 
   final HabitsLocalDatasource local;
   final HabitsRemoteDatasource remote;
@@ -119,7 +119,9 @@ class SyncManager with WidgetsBindingObserver {
   final ConnectivityService connectivity;
   final SyncOutboxRepository outbox;
   final RetryHandler retryHandler;
+  final bool enableRealtime;
   bool autoSyncEnabled = true;
+  bool wifiOnlySync = false;
 
   final String? Function()? _userIdProvider;
   final Future<bool> Function()? _ensureValidSession;
@@ -140,12 +142,17 @@ class SyncManager with WidgetsBindingObserver {
   Stream<String> get onRemoteChangesApplied => _remoteChangesController.stream;
 
   Timer? _timer;
+  Timer? _debounceTimer;
+  Completer<void>? _debounceCompleter;
+  RealtimeChannel? _realtimeChannel;
+  String? _realtimeUserId;
   StreamSubscription<bool>? _connSub;
   StreamSubscription<AuthState>? _authSub;
   StreamSubscription<String?>? _customAuthSub;
   bool _isSyncing = false;
   bool _syncRequested = false;
   bool _syncRequestedForceRetry = false;
+  bool _syncRequestedManual = false;
   Completer<void>? _activeSyncCompleter;
   bool _disposed = false;
   bool _lifecycleAttached = false;
@@ -175,8 +182,10 @@ class SyncManager with WidgetsBindingObserver {
     if (_authUserIdStream != null) {
       _customAuthSub = _authUserIdStream.listen((uid) {
         if (uid != null) {
+          _attachRealtime(uid);
           _runSync();
         } else {
+          _detachRealtime();
           state.value = const SyncUiState(
             health: SyncHealth.synced,
             kind: SyncStatusKind.allSavedLocally,
@@ -188,19 +197,26 @@ class SyncManager with WidgetsBindingObserver {
         if (data.event == AuthChangeEvent.initialSession ||
             data.event == AuthChangeEvent.signedIn ||
             data.event == AuthChangeEvent.tokenRefreshed) {
+          final uid = _currentUserId();
+          if (uid != null) _attachRealtime(uid);
           _runSync();
         } else if (data.event == AuthChangeEvent.signedOut) {
+          _detachRealtime();
           state.value = const SyncUiState(
             health: SyncHealth.synced,
             kind: SyncStatusKind.allSavedLocally,
           );
         }
       });
+      final initialUid = _currentUserId();
+      if (initialUid != null) {
+        _attachRealtime(initialUid);
+      }
     }
 
     _connSub = connectivity.onConnectivityChanged.listen((isOnline) async {
       if (isOnline) {
-        _runSync();
+        _runSync(manual: false);
       } else {
         final counts = await _safeCountsForCurrentUser();
         if (_disposed) return;
@@ -223,14 +239,73 @@ class SyncManager with WidgetsBindingObserver {
     );
   }
 
+  void _attachRealtime(String userId) {
+    if (!enableRealtime || !_observeLifecycle || _disposed) return;
+    if (_realtimeUserId == userId && _realtimeChannel != null) return;
+    _detachRealtime();
+    try {
+      final client = Supabase.instance.client;
+      _realtimeUserId = userId;
+      final channel = client.channel('sync_user_$userId');
+      for (final table in const ['habits', 'habit_logs', 'tasks']) {
+        channel.onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: table,
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: userId,
+          ),
+          callback: (_) => scheduleSync(),
+        );
+      }
+      channel.subscribe();
+      _realtimeChannel = channel;
+    } catch (e) {
+      debugPrint('[SyncManager] Realtime setup skipped: $e');
+    }
+  }
+
+  void _detachRealtime() {
+    final ch = _realtimeChannel;
+    _realtimeChannel = null;
+    _realtimeUserId = null;
+    if (ch != null) {
+      try {
+        Supabase.instance.client.removeChannel(ch);
+      } catch (_) {}
+    }
+  }
+
+  /// Debounces rapid local or Realtime triggers into a single sync pass.
+  Future<void> scheduleSync({
+    Duration debounce = const Duration(milliseconds: 500),
+  }) {
+    if (_disposed || !autoSyncEnabled) return Future<void>.value();
+    final completer = _debounceCompleter ??= Completer<void>();
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(debounce, () async {
+      _debounceTimer = null;
+      _debounceCompleter = null;
+      try {
+        await _runSync(manual: false);
+      } finally {
+        if (!completer.isCompleted) completer.complete();
+      }
+    });
+    return completer.future;
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && autoSyncEnabled) {
-      _runSync();
+      scheduleSync(debounce: const Duration(milliseconds: 200));
     }
   }
 
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
     if (_lifecycleAttached) {
       try {
@@ -239,6 +314,13 @@ class SyncManager with WidgetsBindingObserver {
       _lifecycleAttached = false;
     }
     _timer?.cancel();
+    _debounceTimer?.cancel();
+    final pendingDebounce = _debounceCompleter;
+    _debounceCompleter = null;
+    if (pendingDebounce != null && !pendingDebounce.isCompleted) {
+      pendingDebounce.complete();
+    }
+    _detachRealtime();
     _connSub?.cancel();
     _authSub?.cancel();
     _customAuthSub?.cancel();
@@ -388,6 +470,7 @@ class SyncManager with WidgetsBindingObserver {
     if (_isSyncing) {
       _syncRequested = true;
       if (forceRetryFailed) _syncRequestedForceRetry = true;
+      if (manual) _syncRequestedManual = true;
       await _activeSyncCompleter?.future;
       return;
     }
@@ -398,21 +481,26 @@ class SyncManager with WidgetsBindingObserver {
     final completer = Completer<void>();
     _activeSyncCompleter = completer;
     var nextForceRetry = forceRetryFailed;
+    var nextManual = manual;
     try {
       do {
         _syncRequested = false;
         _syncRequestedForceRetry = false;
+        _syncRequestedManual = false;
         await _executeSyncPass(
           userId: userId,
           forceRetryFailed: nextForceRetry,
+          manual: nextManual,
           isCurrentAccount: isCurrentAccount,
         );
         nextForceRetry = _syncRequestedForceRetry;
+        nextManual = _syncRequestedManual;
       } while (_syncRequested && isCurrentAccount());
     } finally {
       _isSyncing = false;
       _syncRequested = false;
       _syncRequestedForceRetry = false;
+      _syncRequestedManual = false;
       if (!completer.isCompleted) completer.complete();
       _activeSyncCompleter = null;
     }
@@ -421,6 +509,7 @@ class SyncManager with WidgetsBindingObserver {
   Future<void> _executeSyncPass({
     required String userId,
     required bool forceRetryFailed,
+    required bool manual,
     required bool Function() isCurrentAccount,
   }) async {
     final hadLocalSaveFailure =
@@ -451,13 +540,36 @@ class SyncManager with WidgetsBindingObserver {
         return;
       }
 
+      if (!manual && wifiOnlySync) {
+        final wifiAllowed =
+            await connectivity.isSyncPermitted(wifiOnlySync: true);
+        if (!isCurrentAccount()) return;
+        if (!wifiAllowed) {
+          state.value = SyncUiState(
+            health: SyncHealth.offline,
+            kind: hadLocalSaveFailure
+                ? SyncStatusKind.localSaveFailed
+                : SyncStatusKind.offline,
+            lastSyncedAt: state.value.lastSyncedAt,
+            errorMessage:
+                'Waiting for Wi-Fi connection (Wi-Fi-only sync enabled).',
+            localErrorMessage: preservedLocalError,
+            pendingCount: initialCounts.totalUnsynced,
+            failedCount: initialCounts.failed,
+            conflictCount: initialCounts.conflict,
+            wifiOnlyPaused: true,
+          );
+          return;
+        }
+      }
+
       if (!await _verifySession(userId)) {
         if (!isCurrentAccount()) return;
         state.value = SyncUiState(
           health: SyncHealth.error,
           kind: hadLocalSaveFailure
               ? SyncStatusKind.localSaveFailed
-              : SyncStatusKind.failed,
+              : SyncStatusKind.authRequired,
           lastSyncedAt: state.value.lastSyncedAt,
           errorMessage: 'Session expired. Sign in again to resume sync.',
           localErrorMessage: preservedLocalError,
@@ -470,6 +582,7 @@ class SyncManager with WidgetsBindingObserver {
       if (!isCurrentAccount()) return;
 
       await outbox.recoverInterruptedSyncing(userId);
+      await outbox.releaseAuthRequired(userId);
       if (forceRetryFailed) {
         await outbox.retryFailedAndDeferred(userId);
       }
@@ -516,7 +629,7 @@ class SyncManager with WidgetsBindingObserver {
         if (!isCurrentAccount()) return;
         state.value = SyncUiState(
           health: SyncHealth.error,
-          kind: SyncStatusKind.failed,
+          kind: SyncStatusKind.authRequired,
           lastSyncedAt: state.value.lastSyncedAt,
           errorMessage: pushResult.lastError,
           pendingCount: counts.totalUnsynced,
@@ -669,6 +782,7 @@ class SyncManager with WidgetsBindingObserver {
               retryCount: item.retryCount,
               nextRetryAt: DateTime.now().toUtc(),
               error: cls.userMessage,
+              status: SyncQueueStatus.authRequired,
             );
             return _PushResult(
               haltedAuthExpired: true,

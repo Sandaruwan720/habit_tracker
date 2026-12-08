@@ -28,11 +28,16 @@ class _FakeConnectivityService extends ConnectivityService {
       : _online = initialOnline;
 
   bool _online;
+  bool _wifiAllowed = true;
   final _ctrl = StreamController<bool>.broadcast();
 
   void setOnline(bool value) {
     _online = value;
     _ctrl.add(value);
+  }
+
+  void setWifiAllowed(bool value) {
+    _wifiAllowed = value;
   }
 
   @override
@@ -43,6 +48,12 @@ class _FakeConnectivityService extends ConnectivityService {
 
   @override
   Future<bool> isConnected() async => _online;
+
+  @override
+  Future<bool> isSyncPermitted({bool wifiOnlySync = false}) async {
+    if (!_online) return false;
+    return wifiOnlySync ? _wifiAllowed : true;
+  }
 
   @override
   void dispose() {
@@ -251,6 +262,12 @@ void main() {
       observeLifecycle: false,
     )..initialize();
 
+    addTearDown(() {
+      syncManager.dispose();
+      connectivity.dispose();
+      authStream.close();
+    });
+
     final habitsProvider = HabitsProvider(
       repository: HabitsRepositoryImpl(
         local: habitsLocal,
@@ -325,9 +342,14 @@ void main() {
       expect(h.cloud.habits, isEmpty);
       expect(h.syncManager.state.value.health, SyncHealth.offline);
 
-      // Delete a second habit offline -> tombstone preserved
+      // Seed & sync a habit first, then delete it offline -> remote tombstone preserved
+      h.connectivity.setOnline(true);
       await h.habitsProvider.addHabit(name: 'Temp Habit');
       final tempId = h.habitsProvider.habits.last.id;
+      await h.syncManager.syncNow();
+      expect(h.cloud.habits.containsKey(tempId), isTrue);
+
+      h.connectivity.setOnline(false);
       await h.habitsProvider.deleteHabit(tempId);
       expect(h.habitsProvider.habits.length, 1);
 
@@ -533,7 +555,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(h.cloud.habits, isEmpty);
       expect((await h.outbox.getCounts('user-a')).pending, 1);
-      expect(h.syncManager.state.value.resolvedKind, SyncStatusKind.failed);
+      expect(h.syncManager.state.value.resolvedKind, SyncStatusKind.authRequired);
 
       // Switch to User B with valid session -> User A's queue MUST NOT upload under User B
       h.setUser('user-b');
@@ -642,6 +664,92 @@ void main() {
       expect(items.single.recordId, 'legacy-h1');
       expect(items.single.entity, 'habits');
       expect(items.single.operationType, SyncOperationType.upsert);
+
+      final stats = await DatabaseHelper.getLocalStorageStats('user-a');
+      expect(stats.habitsCount, 1);
+    });
+
+    test(
+        '15–20. Coalesces outbox mutations, merges non-conflicting fields, gates Wi-Fi-only, debounces, preserves streaks & handles clock skew',
+        () async {
+      await DatabaseHelper.openForTesting(factory: databaseFactoryFfi);
+      final h = buildHarness(initialUser: 'user-a', initialOnline: false);
+
+      // 1) Rapid CREATE -> UPDATE -> DELETE before upload cancels outbox task cleanly
+      await h.habitsProvider.addHabit(name: 'Temp Habit');
+      final temp = h.habitsProvider.habits.single;
+      await h.habitsProvider.updateHabit(temp.copyWith(name: 'Temp Habit Edited'));
+      var pending = await h.outbox.getDuePendingItems('user-a');
+      expect(pending.length, 1);
+      expect(pending.single.operationType, SyncOperationType.create);
+
+      await h.habitsProvider.deleteHabit(temp.id);
+      pending = await h.outbox.getDuePendingItems('user-a');
+      expect(pending, isEmpty);
+
+      // 2) 3-way non-conflicting field merge across devices
+      h.connectivity.setOnline(true);
+      await h.habitsProvider.addHabit(name: 'Hydrate', targetCount: 1);
+      await h.habitsProvider.toggleTodayCompletion(h.habitsProvider.habits.single.id);
+      await h.syncManager.syncNow();
+      final synced = h.habitsProvider.habits.single;
+      expect(h.cloud.habits[synced.id]?.targetCount, 1);
+
+      // Go offline: Device 1 changes ONLY `name`
+      h.connectivity.setOnline(false);
+      await h.habitsProvider.updateHabit(synced.copyWith(name: 'Drink Water'));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      // Device 2 simultaneously changes ONLY `targetCount` on cloud (server-stamped NOW())
+      h.cloud.habits[synced.id] = HabitModel(
+        id: synced.id,
+        userId: 'user-a',
+        name: 'Hydrate',
+        color: synced.color,
+        icon: synced.icon,
+        frequency: synced.frequency,
+        targetCount: 8,
+        createdAt: synced.createdAt.toIso8601String(),
+        updatedAt:
+            DateTime.now().toUtc().add(const Duration(seconds: 5)).toIso8601String(),
+        isDeleted: 0,
+        syncPending: 0,
+        version: synced.version + 1,
+        serverRevision: 10,
+      );
+
+      // 3) Wi-Fi-only gating: cellular pauses auto-sync while preserving pending edits
+      h.connectivity.setOnline(true);
+      h.connectivity.setWifiAllowed(false);
+      h.syncManager.wifiOnlySync = true;
+      await h.syncManager.syncNow(manual: false);
+      expect(h.syncManager.state.value.wifiOnlyPaused, isTrue);
+      expect((await h.outbox.getCounts('user-a')).pending, 1);
+
+      // Switch back to Wi-Fi + test debounced scheduleSync collapsing
+      h.connectivity.setWifiAllowed(true);
+      final f1 =
+          h.syncManager.scheduleSync(debounce: const Duration(milliseconds: 30));
+      final f2 =
+          h.syncManager.scheduleSync(debounce: const Duration(milliseconds: 30));
+      await Future.wait([f1, f2]);
+      await h.habitsProvider.refreshFromLocal();
+
+      // Verify both independent edits survived 3-way merge despite client clock skew
+      final mergedHabit = h.habitsProvider.habits.single;
+      expect(mergedHabit.name, 'Drink Water');
+      expect(mergedHabit.targetCount, 8);
+      expect(h.cloud.habits[synced.id]!.name, 'Drink Water');
+      expect(h.cloud.habits[synced.id]!.targetCount, 8);
+
+      // Verify completion log & streak remain intact without duplicates
+      final summary = h.habitsProvider.analytics;
+      expect(summary.totalCompletions, 1);
+      expect(summary.currentStreak, 1);
+      expect(h.cloud.logs.length, 1);
+
+      h.syncManager.dispose();
+      h.connectivity.dispose();
     });
   });
 }

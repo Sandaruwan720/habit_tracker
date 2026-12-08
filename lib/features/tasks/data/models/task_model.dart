@@ -13,6 +13,9 @@ class TaskModel {
     required this.status,
     required this.createdAt,
     required this.updatedAt,
+    this.deletedAt,
+    this.lastSyncedAt,
+    this.serverRevision = 0,
     required this.isDeleted,
     required this.syncPending,
     this.version = 1,
@@ -28,6 +31,9 @@ class TaskModel {
   final String status;
   final String createdAt;
   final String updatedAt;
+  final String? deletedAt;
+  final String? lastSyncedAt;
+  final int serverRevision;
   final int isDeleted;
   final int syncPending;
   final int version;
@@ -51,6 +57,9 @@ class TaskModel {
         status: map['status'] as String? ?? 'pending',
         createdAt: map['created_at'] as String,
         updatedAt: map['updated_at'] as String,
+        deletedAt: map['deleted_at'] as String?,
+        lastSyncedAt: map['last_synced_at'] as String?,
+        serverRevision: (map['server_revision'] as num?)?.toInt() ?? 0,
         isDeleted: (map['is_deleted'] as num?)?.toInt() ?? 0,
         syncPending: (map['sync_pending'] as num?)?.toInt() ?? 1,
         version: (map['version'] as num?)?.toInt() ?? 1,
@@ -67,6 +76,9 @@ class TaskModel {
         status: map['status'] as String? ?? 'pending',
         createdAt: map['created_at'] as String,
         updatedAt: map['updated_at'] as String,
+        deletedAt: map['deleted_at'] as String?,
+        lastSyncedAt: map['last_synced_at'] as String?,
+        serverRevision: (map['server_revision'] as num?)?.toInt() ?? 0,
         isDeleted: (map['is_deleted'] as bool? ?? false) ? 1 : 0,
         syncPending: 0,
         version: (map['version'] as num?)?.toInt() ?? 1,
@@ -83,6 +95,9 @@ class TaskModel {
         'status': status,
         'created_at': createdAt,
         'updated_at': updatedAt,
+        'deleted_at': deletedAt,
+        'last_synced_at': lastSyncedAt,
+        'server_revision': serverRevision,
         'is_deleted': isDeleted,
         'sync_pending': syncPending,
         'version': version,
@@ -99,6 +114,7 @@ class TaskModel {
         'status': status,
         'created_at': createdAt,
         'updated_at': updatedAt,
+        if (deletedAt != null) 'deleted_at': deletedAt,
         'is_deleted': isDeleted == 1,
         if (includeVersion) 'version': version,
       };
@@ -114,6 +130,10 @@ class TaskModel {
         status: status,
         createdAt: DateTime.parse(createdAt),
         updatedAt: DateTime.parse(updatedAt),
+        deletedAt: deletedAt != null ? DateTime.tryParse(deletedAt!) : null,
+        lastSyncedAt:
+            lastSyncedAt != null ? DateTime.tryParse(lastSyncedAt!) : null,
+        serverRevision: serverRevision,
         isDeleted: isDeleted == 1,
         version: version,
       );
@@ -130,6 +150,9 @@ class TaskModel {
         status: e.status,
         createdAt: e.createdAt.toIso8601String(),
         updatedAt: e.updatedAt.toIso8601String(),
+        deletedAt: e.deletedAt?.toIso8601String(),
+        lastSyncedAt: e.lastSyncedAt?.toIso8601String(),
+        serverRevision: e.serverRevision,
         isDeleted: e.isDeleted ? 1 : 0,
         syncPending: syncPending ? 1 : 0,
         version: e.version,

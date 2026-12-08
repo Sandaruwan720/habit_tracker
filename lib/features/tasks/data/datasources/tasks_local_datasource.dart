@@ -46,6 +46,15 @@ class TasksLocalDatasource {
     }
 
     await db.transaction((txn) async {
+      final existingRows = await txn.query(
+        'tasks',
+        where: 'id = ? AND user_id = ?',
+        whereArgs: [task.id, task.userId],
+        limit: 1,
+      );
+      final isNew = existingRows.isEmpty;
+      final basePayload = isNew ? null : existingRows.first;
+
       await txn.insert(
         'tasks',
         row,
@@ -58,8 +67,9 @@ class TasksLocalDatasource {
         recordId: task.id,
         operationType: task.isDeleted == 1
             ? SyncOperationType.delete
-            : SyncOperationType.upsert,
+            : (isNew ? SyncOperationType.create : SyncOperationType.update),
         payload: row,
+        basePayload: basePayload,
         baseVersion: task.version,
       );
     });
@@ -81,6 +91,7 @@ class TasksLocalDatasource {
       final updatedRow = {
         ...existing.toMap(),
         'is_deleted': 1,
+        'deleted_at': nowIso,
         'sync_pending': 1,
         'updated_at': nowIso,
         'version': nextVersion,
@@ -98,6 +109,7 @@ class TasksLocalDatasource {
         recordId: id,
         operationType: SyncOperationType.delete,
         payload: updatedRow,
+        basePayload: existing.toMap(),
         baseVersion: nextVersion,
       );
     });

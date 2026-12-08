@@ -470,12 +470,21 @@ class SettingsScreen extends StatelessWidget {
     late final Color statusColor;
     late final IconData statusIcon;
 
+    User? user;
+    try {
+      user = Supabase.instance.client.auth.currentUser;
+    } catch (_) {}
+    final hasUser = user != null;
+    final connectedAccount = hasUser
+        ? (user.email ?? user.id)
+        : 'Not signed in';
+
     if (kind == SyncStatusKind.localSaveFailed) {
       statusTitle = 'Unable to save locally';
       statusColor = c.error;
       statusIcon = Icons.error_outline_rounded;
     } else if (kind == SyncStatusKind.syncing) {
-      statusTitle = 'Syncing…';
+      statusTitle = 'Syncing your data...';
       statusColor = c.accent;
       statusIcon = Icons.sync_rounded;
     } else if (kind == SyncStatusKind.synced &&
@@ -484,16 +493,25 @@ class SettingsScreen extends StatelessWidget {
       statusTitle = 'All changes synced';
       statusColor = c.completion;
       statusIcon = Icons.cloud_done_outlined;
+    } else if (syncState.wifiOnlyPaused) {
+      statusTitle = 'Waiting for Wi-Fi connection';
+      statusColor = c.pending;
+      statusIcon = Icons.wifi_lock_rounded;
+    } else if (kind == SyncStatusKind.authRequired) {
+      statusTitle = 'Sync paused — sign in required';
+      statusColor = c.pending;
+      statusIcon = Icons.lock_clock_outlined;
     } else if (kind == SyncStatusKind.offline) {
-      statusTitle = 'Offline • Saved locally';
+      statusTitle = 'Waiting for internet connection';
       statusColor = c.completion;
       statusIcon = Icons.check_circle_rounded;
     } else if (kind == SyncStatusKind.failed) {
-      statusTitle = 'Sync requires attention';
+      statusTitle = 'Sync failed — retry available';
       statusColor = c.pending;
       statusIcon = Icons.sync_problem_outlined;
     } else {
-      statusTitle = syncState.pendingCount > 0 ? 'Sync pending' : 'Saved locally';
+      statusTitle =
+          syncState.pendingCount > 0 ? 'Changes pending' : 'Saved locally';
       statusColor = c.completion;
       statusIcon = Icons.check_circle_rounded;
     }
@@ -504,7 +522,7 @@ class SettingsScreen extends StatelessWidget {
       else
         'Waiting for cloud sync',
       if (syncState.pendingCount > 0) '${syncState.pendingCount} pending',
-      if (syncState.failedCount > 0) '${syncState.failedCount} need attention',
+      if (syncState.failedCount > 0) '${syncState.failedCount} failed',
       if (syncState.conflictCount > 0) '${syncState.conflictCount} resolved',
     ];
     final diag = syncState.localErrorMessage ?? syncState.errorMessage;
@@ -566,15 +584,32 @@ class SettingsScreen extends StatelessWidget {
           SettingsToggleTile(
             icon: Icons.autorenew_rounded,
             title: 'Automatic Synchronization',
+            subtitle: 'Keep local changes saved even when disabled',
             value: prefsProvider.preferences.autoSyncEnabled,
             onChanged: (v) => prefsProvider.updatePreferences(
               (p) => p.copyWith(autoSyncEnabled: v),
             ),
           ),
+        if (prefsProvider != null)
+          SettingsToggleTile(
+            icon: Icons.wifi_rounded,
+            title: 'Sync Over Wi-Fi Only',
+            subtitle: 'Pause background sync on cellular connections',
+            value: prefsProvider.preferences.wifiOnlySync,
+            onChanged: (v) => prefsProvider.updatePreferences(
+              (p) => p.copyWith(wifiOnlySync: v),
+            ),
+          ),
+        SettingsNavTile(
+          icon: Icons.account_circle_outlined,
+          title: 'Connected Account',
+          subtitle: connectedAccount,
+          trailingText: hasUser ? 'Active' : 'Offline',
+        ),
         SettingsNavTile(
           icon: Icons.backup_outlined,
-          title: 'Backup, Restore & Export Data',
-          subtitle: 'CSV / JSON export and non-destructive restore',
+          title: 'Cloud Backup, Storage & Restore',
+          subtitle: 'Local storage stats, CSV / JSON export, non-destructive restore',
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => DataManagementScreen(

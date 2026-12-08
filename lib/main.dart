@@ -56,6 +56,7 @@ Future<void> main() async {
     remoteSyncStream: syncManager.onRemoteChangesApplied,
     onPreferencesApplied: (prefs) {
       syncManager.autoSyncEnabled = prefs.autoSyncEnabled;
+      syncManager.wifiOnlySync = prefs.wifiOnlySync;
       reminderService.configure(
         preferences: prefs,
         onAlert: (alert) {
@@ -121,7 +122,9 @@ class HabitTrackerApp extends StatelessWidget {
         else
           ChangeNotifierProvider<HabitsProvider>(
             create: (_) => HabitsProvider(
-              onSync: () => syncManager.syncNow(),
+              onSync: () => syncManager.scheduleSync(
+                debounce: const Duration(milliseconds: 250),
+              ),
               onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
               onLocalSaveError: syncManager.recordLocalSaveFailure,
               remoteSyncStream: syncManager.onRemoteChangesApplied,
@@ -132,7 +135,9 @@ class HabitTrackerApp extends StatelessWidget {
         else
           ChangeNotifierProvider<TasksProvider>(
             create: (_) => TasksProvider(
-              onSync: () => syncManager.syncNow(),
+              onSync: () => syncManager.scheduleSync(
+                debounce: const Duration(milliseconds: 250),
+              ),
               onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
               onLocalSaveError: syncManager.recordLocalSaveFailure,
               remoteSyncStream: syncManager.onRemoteChangesApplied,
@@ -143,7 +148,9 @@ class HabitTrackerApp extends StatelessWidget {
         else
           ChangeNotifierProvider<ProfileProvider>(
             create: (_) => ProfileProvider(
-              onSync: () => syncManager.syncNow(),
+              onSync: () => syncManager.scheduleSync(
+                debounce: const Duration(milliseconds: 250),
+              ),
               onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
               onLocalSaveError: syncManager.recordLocalSaveFailure,
               remoteSyncStream: syncManager.onRemoteChangesApplied,

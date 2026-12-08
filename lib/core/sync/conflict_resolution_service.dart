@@ -31,6 +31,7 @@ class ConflictResolutionService {
     final userId = remoteRow['user_id'] as String;
 
     return db.transaction((txn) async {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
       final localRows = await txn.query(
         table,
         where: 'id = ?',
@@ -41,6 +42,8 @@ class ConflictResolutionService {
       if (localRows.isEmpty) {
         await txn.insert(table, {
           ...remoteRow,
+          if (table == 'habits' || table == 'habit_logs' || table == 'tasks')
+            'last_synced_at': nowIso,
           'sync_pending': 0,
         });
         return ConflictResolutionOutcome.inserted;
@@ -57,6 +60,9 @@ class ConflictResolutionService {
           ((remoteRow['is_deleted'] as num?)?.toInt() ?? 0) == 1;
       final localVersion = (local['version'] as num?)?.toInt() ?? 1;
       final remoteVersion = (remoteRow['version'] as num?)?.toInt() ?? 1;
+      final localServerRev = (local['server_revision'] as num?)?.toInt() ?? 0;
+      final remoteServerRev =
+          (remoteRow['server_revision'] as num?)?.toInt() ?? 0;
       final localUpdated = DateTime.parse(local['updated_at'] as String).toUtc();
       final remoteUpdated =
           DateTime.parse(remoteRow['updated_at'] as String).toUtc();
@@ -64,7 +70,7 @@ class ConflictResolutionService {
       final pendingOutbox = await txn.query(
         'sync_outbox',
         where:
-            'user_id = ? AND entity = ? AND record_id = ? AND status IN (?, ?, ?)',
+            'user_id = ? AND entity = ? AND record_id = ? AND status IN (?, ?, ?, ?)',
         whereArgs: [
           userId,
           table,
@@ -72,23 +78,37 @@ class ConflictResolutionService {
           SyncQueueStatus.pending.value,
           SyncQueueStatus.syncing.value,
           SyncQueueStatus.failed.value,
+          SyncQueueStatus.authRequired.value,
         ],
       );
 
       final hasUnsyncedLocal = localPending || pendingOutbox.isNotEmpty;
+      final remoteAuthoritativelyNewer =
+          (remoteServerRev > 0 &&
+              localServerRev > 0 &&
+              remoteServerRev > localServerRev) ||
+          (remoteServerRev != localServerRev &&
+              remoteServerRev > localServerRev &&
+              remoteServerRev > 0) ||
+          remoteUpdated.isAfter(localUpdated);
 
       // Clean non-conflicting remote pull
       if (!hasUnsyncedLocal) {
         // Never resurrect a local tombstone from a stale remote row.
-        if (localDeleted && !remoteDeleted && !remoteUpdated.isAfter(localUpdated)) {
+        if (localDeleted && !remoteDeleted && !remoteAuthoritativelyNewer) {
           return ConflictResolutionOutcome.ignoredStaleRemote;
         }
-        if (remoteVersion >= localVersion ||
+        if (remoteAuthoritativelyNewer ||
+            remoteVersion >= localVersion ||
             !remoteUpdated.isBefore(localUpdated)) {
           await txn.update(
             table,
             {
               ...remoteRow,
+              if (table == 'habits' ||
+                  table == 'habit_logs' ||
+                  table == 'tasks')
+                'last_synced_at': nowIso,
               'sync_pending': 0,
             },
             where: 'id = ? AND user_id = ?',
@@ -124,13 +144,15 @@ class ConflictResolutionService {
         );
         resolutionLabel = 'kept_local_tombstone';
         outcome = ConflictResolutionOutcome.keptLocalTombstone;
-      } else if (remoteDeleted && remoteUpdated.isAfter(localUpdated)) {
+      } else if (remoteDeleted && remoteAuthoritativelyNewer) {
         // Newer remote tombstone deletes local record cleanly.
         await txn.update(
           table,
           {
             ...remoteRow,
             'is_deleted': 1,
+            if (table == 'habits' || table == 'habit_logs' || table == 'tasks')
+              'last_synced_at': nowIso,
             'sync_pending': 0,
             'version': bumpedVersion,
           },
@@ -145,45 +167,81 @@ class ConflictResolutionService {
         );
         resolutionLabel = 'accepted_remote_tombstone';
         outcome = ConflictResolutionOutcome.acceptedRemoteTombstone;
-      } else if (remoteUpdated.isAfter(localUpdated)) {
-        // Remote edit is strictly newer -> update local and mark outbox conflict resolved.
-        await txn.update(
-          table,
-          {
-            ...remoteRow,
-            'sync_pending': 0,
-          },
-          where: 'id = ? AND user_id = ?',
-          whereArgs: [recordId, userId],
-        );
-        await _markPendingOutboxConflictResolved(
-          txn,
-          userId: userId,
-          table: table,
-          recordId: recordId,
-        );
-        resolutionLabel = 'accepted_newer_remote';
-        outcome = ConflictResolutionOutcome.updatedFromRemote;
       } else {
-        // Local edit is newer or equal -> preserve local edit and bump version for push.
-        await txn.update(
-          table,
-          {
-            'version': bumpedVersion,
-            'sync_pending': 1,
-          },
-          where: 'id = ? AND user_id = ?',
-          whereArgs: [recordId, userId],
-        );
-        await _bumpPendingOutboxPayload(
-          txn,
-          userId: userId,
-          table: table,
-          recordId: recordId,
-          newVersion: bumpedVersion,
-        );
-        resolutionLabel = 'kept_newer_local';
-        outcome = ConflictResolutionOutcome.keptLocalAndRequeued;
+        // Attempt automatic 3-way field-level merge when we have a clean base_payload.
+        final mergedRow = !remoteDeleted
+            ? _attemptThreeWayMerge(
+                table: table,
+                local: local,
+                remote: remoteRow,
+                pendingOutbox: pendingOutbox,
+                bumpedVersion: bumpedVersion,
+                mergedRevision: maxInt(localServerRev, remoteServerRev),
+                nowIso: nowIso,
+              )
+            : null;
+
+        if (mergedRow != null) {
+          await txn.update(
+            table,
+            mergedRow,
+            where: 'id = ? AND user_id = ?',
+            whereArgs: [recordId, userId],
+          );
+          await _replacePendingOutboxPayload(
+            txn,
+            userId: userId,
+            table: table,
+            recordId: recordId,
+            newVersion: bumpedVersion,
+            newPayload: mergedRow,
+          );
+          resolutionLabel = 'three_way_merged';
+          outcome = ConflictResolutionOutcome.keptLocalAndRequeued;
+        } else if (remoteAuthoritativelyNewer) {
+          // Remote edit is newer -> update local and mark outbox conflict resolved.
+          await txn.update(
+            table,
+            {
+              ...remoteRow,
+              if (table == 'habits' ||
+                  table == 'habit_logs' ||
+                  table == 'tasks')
+                'last_synced_at': nowIso,
+              'sync_pending': 0,
+            },
+            where: 'id = ? AND user_id = ?',
+            whereArgs: [recordId, userId],
+          );
+          await _markPendingOutboxConflictResolved(
+            txn,
+            userId: userId,
+            table: table,
+            recordId: recordId,
+          );
+          resolutionLabel = 'accepted_newer_remote';
+          outcome = ConflictResolutionOutcome.updatedFromRemote;
+        } else {
+          // Local edit is newer or equal -> preserve local edit and bump version for push.
+          await txn.update(
+            table,
+            {
+              'version': bumpedVersion,
+              'sync_pending': 1,
+            },
+            where: 'id = ? AND user_id = ?',
+            whereArgs: [recordId, userId],
+          );
+          await _bumpPendingOutboxPayload(
+            txn,
+            userId: userId,
+            table: table,
+            recordId: recordId,
+            newVersion: bumpedVersion,
+          );
+          resolutionLabel = 'kept_newer_local';
+          outcome = ConflictResolutionOutcome.keptLocalAndRequeued;
+        }
       }
 
       await txn.insert('sync_conflicts', {
@@ -194,11 +252,119 @@ class ConflictResolutionService {
         'local_payload': jsonEncode(local),
         'remote_payload': jsonEncode(remoteRow),
         'resolution': resolutionLabel,
-        'detected_at': DateTime.now().toUtc().toIso8601String(),
+        'detected_at': nowIso,
       });
 
       return outcome;
     });
+  }
+
+  Map<String, Object?>? _attemptThreeWayMerge({
+    required String table,
+    required Map<String, Object?> local,
+    required Map<String, Object?> remote,
+    required List<Map<String, Object?>> pendingOutbox,
+    required int bumpedVersion,
+    required int mergedRevision,
+    required String nowIso,
+  }) {
+    final fields = _mergeableFields(table);
+    if (fields == null) return null;
+
+    Map<String, dynamic>? base;
+    for (final row in pendingOutbox) {
+      final rawBase = row['base_payload'] as String?;
+      if (rawBase != null && rawBase.isNotEmpty) {
+        base = jsonDecode(rawBase) as Map<String, dynamic>;
+        break;
+      }
+    }
+    if (base == null) return null;
+
+    final merged = Map<String, Object?>.from(local);
+    var anyMerged = false;
+
+    for (final field in fields) {
+      final baseVal = base[field];
+      final localVal = local[field];
+      final remoteVal = remote[field];
+      final localChanged = localVal != baseVal;
+      final remoteChanged = remoteVal != baseVal;
+
+      if (localChanged && remoteChanged && localVal != remoteVal) {
+        // Same-field collision: fall back to deterministic authority resolver.
+        return null;
+      }
+      if (!localChanged && remoteChanged) {
+        merged[field] = remoteVal;
+        anyMerged = true;
+      } else if (localChanged) {
+        anyMerged = true;
+      }
+    }
+
+    if (!anyMerged) return null;
+
+    merged['version'] = bumpedVersion;
+    merged['updated_at'] = nowIso;
+    merged['sync_pending'] = 1;
+    if (table == 'habits' || table == 'habit_logs' || table == 'tasks') {
+      merged['server_revision'] = mergedRevision;
+    }
+    return merged;
+  }
+
+  static List<String>? _mergeableFields(String table) {
+    switch (table) {
+      case 'habits':
+        return const [
+          'name',
+          'description',
+          'color',
+          'icon',
+          'frequency',
+          'target_count',
+        ];
+      case 'tasks':
+        return const [
+          'title',
+          'description',
+          'priority',
+          'due_on',
+          'completed_at',
+          'status',
+        ];
+      case 'habit_logs':
+        return const ['completed_at', 'note'];
+      default:
+        return null;
+    }
+  }
+
+  Future<void> _replacePendingOutboxPayload(
+    Transaction txn, {
+    required String userId,
+    required String table,
+    required String recordId,
+    required int newVersion,
+    required Map<String, Object?> newPayload,
+  }) async {
+    await txn.update(
+      'sync_outbox',
+      {
+        'base_version': newVersion,
+        'payload': jsonEncode(newPayload),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'user_id = ? AND entity = ? AND record_id = ? AND status IN (?, ?)',
+      whereArgs: [
+        userId,
+        table,
+        recordId,
+        SyncQueueStatus.pending.value,
+        SyncQueueStatus.authRequired.value,
+      ],
+    );
   }
 
   Future<void> _bumpPendingOutboxPayload(

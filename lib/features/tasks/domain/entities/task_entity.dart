@@ -11,6 +11,9 @@ class TaskEntity {
     this.status = 'pending', // 'pending' | 'completed'
     required this.createdAt,
     required this.updatedAt,
+    this.deletedAt,
+    this.lastSyncedAt,
+    this.serverRevision = 0,
     this.isDeleted = false,
     this.version = 1,
   });
@@ -25,6 +28,9 @@ class TaskEntity {
   final String status;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final DateTime? deletedAt;
+  final DateTime? lastSyncedAt;
+  final int serverRevision;
   final bool isDeleted;
   final int version;
 

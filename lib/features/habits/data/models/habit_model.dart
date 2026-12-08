@@ -16,6 +16,9 @@ class HabitModel {
     required this.targetCount,
     required this.createdAt,
     required this.updatedAt,
+    this.deletedAt,
+    this.lastSyncedAt,
+    this.serverRevision = 0,
     required this.isDeleted,
     required this.syncPending,
     this.version = 1,
@@ -31,6 +34,9 @@ class HabitModel {
   final int targetCount;
   final String createdAt;  // ISO-8601 string
   final String updatedAt;
+  final String? deletedAt;
+  final String? lastSyncedAt;
+  final int serverRevision;
   final int isDeleted;     // 0 | 1
   final int syncPending;   // 0 | 1
   final int version;
@@ -48,6 +54,9 @@ class HabitModel {
         targetCount: (map['target_count'] as num?)?.toInt() ?? 1,
         createdAt: map['created_at'] as String,
         updatedAt: map['updated_at'] as String,
+        deletedAt: map['deleted_at'] as String?,
+        lastSyncedAt: map['last_synced_at'] as String?,
+        serverRevision: (map['server_revision'] as num?)?.toInt() ?? 0,
         isDeleted: (map['is_deleted'] as num?)?.toInt() ?? 0,
         syncPending: (map['sync_pending'] as num?)?.toInt() ?? 1,
         version: (map['version'] as num?)?.toInt() ?? 1,
@@ -65,6 +74,9 @@ class HabitModel {
         targetCount: (map['target_count'] as num?)?.toInt() ?? 1,
         createdAt: map['created_at'] as String,
         updatedAt: map['updated_at'] as String,
+        deletedAt: map['deleted_at'] as String?,
+        lastSyncedAt: map['last_synced_at'] as String?,
+        serverRevision: (map['server_revision'] as num?)?.toInt() ?? 0,
         isDeleted: (map['is_deleted'] as bool? ?? false) ? 1 : 0,
         syncPending: 0,
         version: (map['version'] as num?)?.toInt() ?? 1,
@@ -81,6 +93,9 @@ class HabitModel {
         'target_count': targetCount,
         'created_at': createdAt,
         'updated_at': updatedAt,
+        'deleted_at': deletedAt,
+        'last_synced_at': lastSyncedAt,
+        'server_revision': serverRevision,
         'is_deleted': isDeleted,
         'sync_pending': syncPending,
         'version': version,
@@ -97,6 +112,7 @@ class HabitModel {
         'target_count': targetCount,
         'created_at': createdAt,
         'updated_at': updatedAt,
+        if (deletedAt != null) 'deleted_at': deletedAt,
         'is_deleted': isDeleted == 1,
         if (includeVersion) 'version': version,
       };
@@ -112,6 +128,10 @@ class HabitModel {
         targetCount: targetCount,
         createdAt: DateTime.parse(createdAt),
         updatedAt: DateTime.parse(updatedAt),
+        deletedAt: deletedAt != null ? DateTime.tryParse(deletedAt!) : null,
+        lastSyncedAt:
+            lastSyncedAt != null ? DateTime.tryParse(lastSyncedAt!) : null,
+        serverRevision: serverRevision,
         isDeleted: isDeleted == 1,
         version: version,
       );
@@ -128,6 +148,9 @@ class HabitModel {
         targetCount: e.targetCount,
         createdAt: e.createdAt.toIso8601String(),
         updatedAt: e.updatedAt.toIso8601String(),
+        deletedAt: e.deletedAt?.toIso8601String(),
+        lastSyncedAt: e.lastSyncedAt?.toIso8601String(),
+        serverRevision: e.serverRevision,
         isDeleted: e.isDeleted ? 1 : 0,
         syncPending: syncPending ? 1 : 0,
         version: e.version,
@@ -146,6 +169,9 @@ class HabitLogModel {
     required this.completedAt,
     this.note,
     required this.updatedAt,
+    this.deletedAt,
+    this.lastSyncedAt,
+    this.serverRevision = 0,
     required this.isDeleted,
     required this.syncPending,
     this.version = 1,
@@ -157,6 +183,9 @@ class HabitLogModel {
   final String completedAt;
   final String? note;
   final String updatedAt;
+  final String? deletedAt;
+  final String? lastSyncedAt;
+  final int serverRevision;
   final int isDeleted;
   final int syncPending;
   final int version;
@@ -168,6 +197,9 @@ class HabitLogModel {
         completedAt: map['completed_at'] as String,
         note: map['note'] as String?,
         updatedAt: map['updated_at'] as String,
+        deletedAt: map['deleted_at'] as String?,
+        lastSyncedAt: map['last_synced_at'] as String?,
+        serverRevision: (map['server_revision'] as num?)?.toInt() ?? 0,
         isDeleted: (map['is_deleted'] as num?)?.toInt() ?? 0,
         syncPending: (map['sync_pending'] as num?)?.toInt() ?? 1,
         version: (map['version'] as num?)?.toInt() ?? 1,
@@ -180,6 +212,9 @@ class HabitLogModel {
         completedAt: map['completed_at'] as String,
         note: map['note'] as String?,
         updatedAt: map['updated_at'] as String,
+        deletedAt: map['deleted_at'] as String?,
+        lastSyncedAt: map['last_synced_at'] as String?,
+        serverRevision: (map['server_revision'] as num?)?.toInt() ?? 0,
         isDeleted: (map['is_deleted'] as bool? ?? false) ? 1 : 0,
         syncPending: 0,
         version: (map['version'] as num?)?.toInt() ?? 1,
@@ -192,6 +227,9 @@ class HabitLogModel {
         'completed_at': completedAt,
         'note': note,
         'updated_at': updatedAt,
+        'deleted_at': deletedAt,
+        'last_synced_at': lastSyncedAt,
+        'server_revision': serverRevision,
         'is_deleted': isDeleted,
         'sync_pending': syncPending,
         'version': version,
@@ -204,6 +242,7 @@ class HabitLogModel {
         'completed_at': completedAt,
         'note': note,
         'updated_at': updatedAt,
+        if (deletedAt != null) 'deleted_at': deletedAt,
         'is_deleted': isDeleted == 1,
         if (includeVersion) 'version': version,
       };
@@ -215,6 +254,10 @@ class HabitLogModel {
         completedAt: DateTime.parse(completedAt),
         note: note,
         updatedAt: DateTime.parse(updatedAt),
+        deletedAt: deletedAt != null ? DateTime.tryParse(deletedAt!) : null,
+        lastSyncedAt:
+            lastSyncedAt != null ? DateTime.tryParse(lastSyncedAt!) : null,
+        serverRevision: serverRevision,
         isDeleted: isDeleted == 1,
         version: version,
       );
@@ -228,6 +271,9 @@ class HabitLogModel {
         completedAt: e.completedAt.toIso8601String(),
         note: e.note,
         updatedAt: e.updatedAt.toIso8601String(),
+        deletedAt: e.deletedAt?.toIso8601String(),
+        lastSyncedAt: e.lastSyncedAt?.toIso8601String(),
+        serverRevision: e.serverRevision,
         isDeleted: e.isDeleted ? 1 : 0,
         syncPending: syncPending ? 1 : 0,
         version: e.version,

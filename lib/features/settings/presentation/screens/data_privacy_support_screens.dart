@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../core/database/database_helper.dart';
 import '../../../../core/database/sync_manager.dart';
 import '../../../../core/providers/habits_provider.dart';
 import '../../../../core/providers/preferences_provider.dart';
@@ -203,15 +204,19 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
   String _syncLabel(SyncUiState s) {
     final kind = s.resolvedKind;
     if (kind == SyncStatusKind.localSaveFailed) return 'Unable to save locally';
-    if (kind == SyncStatusKind.syncing) return 'Syncing…';
+    if (kind == SyncStatusKind.syncing) return 'Syncing your data...';
     if (kind == SyncStatusKind.synced &&
         s.pendingCount == 0 &&
         s.failedCount == 0) {
       return 'All changes synced';
     }
-    if (kind == SyncStatusKind.offline) return 'Offline • Saved locally';
-    if (kind == SyncStatusKind.failed) return 'Sync requires attention';
-    if (s.pendingCount > 0) return 'Sync pending (${s.pendingCount})';
+    if (s.wifiOnlyPaused) return 'Waiting for Wi-Fi connection';
+    if (kind == SyncStatusKind.authRequired) {
+      return 'Sync paused — sign in required';
+    }
+    if (kind == SyncStatusKind.offline) return 'Waiting for internet connection';
+    if (kind == SyncStatusKind.failed) return 'Sync failed — retry available';
+    if (s.pendingCount > 0) return 'Changes pending (${s.pendingCount})';
     return 'Saved locally';
   }
 
@@ -252,13 +257,17 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
                           icon: Icons.cloud_sync_outlined,
                           title: _syncLabel(s),
                           subtitle: s.lastSyncedAt != null
-                              ? 'Last synced: ${s.lastSyncedAt!.toLocal()} • Pending: ${s.pendingCount}'
-                              : 'Pending operations: ${s.pendingCount}',
+                              ? 'Last synced: ${s.lastSyncedAt!.toLocal()} • Pending: ${s.pendingCount} • Failed: ${s.failedCount}'
+                              : 'Pending: ${s.pendingCount} • Failed: ${s.failedCount}',
                           trailing: widget.onSyncNow != null &&
                                   s.resolvedKind != SyncStatusKind.syncing
                               ? TextButton(
                                   onPressed: widget.onSyncNow,
-                                  child: const Text('Sync Now'),
+                                  child: Text(
+                                    s.failedCount > 0
+                                        ? 'Retry Failed'
+                                        : 'Sync Now',
+                                  ),
                                 )
                               : null,
                         ),
@@ -269,6 +278,15 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
                           value: autoSync,
                           onChanged: (v) => prefsProvider.updatePreferences(
                             (p) => p.copyWith(autoSyncEnabled: v),
+                          ),
+                        ),
+                        SettingsToggleTile(
+                          icon: Icons.wifi_rounded,
+                          title: 'Wi-Fi-Only Synchronization',
+                          subtitle: 'Delay background cloud sync on cellular data',
+                          value: prefsProvider.preferences.wifiOnlySync,
+                          onChanged: (v) => prefsProvider.updatePreferences(
+                            (p) => p.copyWith(wifiOnlySync: v),
                           ),
                         ),
                         if (diag != null && diag.trim().isNotEmpty)
@@ -306,6 +324,30 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
                   },
                 ),
               const SizedBox(height: 22),
+              if (_userId != null) ...[
+                const SettingsSectionHeader(title: 'Local Storage Usage'),
+                FutureBuilder<LocalStorageStats>(
+                  future: DatabaseHelper.getLocalStorageStats(_userId!),
+                  builder: (_, snap) {
+                    final stats = snap.data;
+                    return SettingsSurfaceCard(
+                      children: [
+                        SettingsNavTile(
+                          icon: Icons.storage_rounded,
+                          title: 'Local SQLite Database',
+                          subtitle: stats == null
+                              ? 'Calculating local storage records...'
+                              : '${stats.habitsCount} habits • ${stats.logsCount} completions • ${stats.tasksCount} tasks • ${stats.pendingOutboxCount} queued',
+                          trailingText: stats == null
+                              ? ''
+                              : '${stats.totalRecords} items',
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 22),
+              ],
               const SettingsSectionHeader(title: 'Export, Backup & Restore'),
               SettingsSurfaceCard(
                 children: [

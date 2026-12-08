@@ -41,26 +41,62 @@ class SyncOutboxRepository {
     required String recordId,
     required SyncOperationType operationType,
     required Map<String, Object?> payload,
+    Map<String, Object?>? basePayload,
     required int baseVersion,
     DateTime? now,
   }) async {
     final ts = (now ?? DateTime.now()).toUtc().toIso8601String();
     final existingPending = await txn.query(
       'sync_outbox',
-      where: 'user_id = ? AND entity = ? AND record_id = ? AND status = ?',
-      whereArgs: [userId, entity, recordId, SyncQueueStatus.pending.value],
+      where: 'user_id = ? AND entity = ? AND record_id = ? AND status IN (?, ?)',
+      whereArgs: [
+        userId,
+        entity,
+        recordId,
+        SyncQueueStatus.pending.value,
+        SyncQueueStatus.authRequired.value,
+      ],
       orderBy: 'created_at DESC',
       limit: 1,
     );
 
     if (existingPending.isNotEmpty) {
-      final opId = existingPending.first['operation_id'] as String;
+      final prev = existingPending.first;
+      final opId = prev['operation_id'] as String;
+      final prevOp =
+          SyncOperationType.fromString(prev['operation_type'] as String);
+
+      // Coalescing CREATE -> DELETE before first upload: cancel cleanly.
+      if (prevOp == SyncOperationType.create &&
+          operationType == SyncOperationType.delete) {
+        await txn.delete(
+          'sync_outbox',
+          where: 'operation_id = ?',
+          whereArgs: [opId],
+        );
+        return;
+      }
+
+      // Coalescing CREATE -> UPDATE retains CREATE semantics for the server.
+      final effectiveOp = (prevOp == SyncOperationType.create &&
+              (operationType == SyncOperationType.update ||
+                  operationType == SyncOperationType.upsert))
+          ? SyncOperationType.create
+          : operationType;
+
+      // Preserve the earliest clean base_payload snapshot across repeated updates.
+      final existingBase = prev['base_payload'] as String?;
+      final resolvedBase = existingBase ??
+          (basePayload != null ? jsonEncode(basePayload) : null);
+
       await txn.update(
         'sync_outbox',
         {
-          'operation_type': operationType.value,
+          'operation_type': effectiveOp.value,
           'payload': jsonEncode(payload),
+          'base_payload': resolvedBase,
           'base_version': baseVersion,
+          'status': SyncQueueStatus.pending.value,
           'updated_at': ts,
           'next_retry_at': null,
           'last_error': null,
@@ -78,9 +114,11 @@ class SyncOutboxRepository {
       'entity': entity,
       'operation_type': operationType.value,
       'payload': jsonEncode(payload),
+      'base_payload': basePayload != null ? jsonEncode(basePayload) : null,
       'base_version': baseVersion,
       'created_at': ts,
       'updated_at': ts,
+      'last_attempted_at': null,
       'status': SyncQueueStatus.pending.value,
       'retry_count': 0,
       'last_error': null,
@@ -130,11 +168,13 @@ class SyncOutboxRepository {
 
   Future<void> markSyncing(String operationId) async {
     final db = await _db;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
     await db.update(
       'sync_outbox',
       {
         'status': SyncQueueStatus.syncing.value,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
+        'last_attempted_at': nowIso,
+        'updated_at': nowIso,
       },
       where: 'operation_id = ?',
       whereArgs: [operationId],
@@ -145,12 +185,13 @@ class SyncOutboxRepository {
   /// on the domain row ONLY if no newer outbox item was queued while uploading.
   Future<void> markSynced(SyncOutboxItem item) async {
     final db = await _db;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
     await db.transaction((txn) async {
       await txn.update(
         'sync_outbox',
         {
           'status': SyncQueueStatus.synced.value,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
+          'updated_at': nowIso,
           'last_error': null,
           'next_retry_at': null,
         },
@@ -161,21 +202,29 @@ class SyncOutboxRepository {
       final newerPending = await txn.query(
         'sync_outbox',
         columns: ['operation_id'],
-        where: 'user_id = ? AND entity = ? AND record_id = ? AND status IN (?, ?)',
+        where:
+            'user_id = ? AND entity = ? AND record_id = ? AND status IN (?, ?, ?)',
         whereArgs: [
           item.userId,
           item.entity,
           item.recordId,
           SyncQueueStatus.pending.value,
           SyncQueueStatus.syncing.value,
+          SyncQueueStatus.authRequired.value,
         ],
         limit: 1,
       );
 
       if (newerPending.isEmpty) {
+        final updateMap = <String, Object?>{'sync_pending': 0};
+        if (item.entity == 'habits' ||
+            item.entity == 'habit_logs' ||
+            item.entity == 'tasks') {
+          updateMap['last_synced_at'] = nowIso;
+        }
         await txn.update(
           item.entity,
-          {'sync_pending': 0},
+          updateMap,
           where: 'id = ? AND user_id = ? AND version <= ?',
           whereArgs: [item.recordId, item.userId, item.baseVersion],
         );
@@ -188,16 +237,19 @@ class SyncOutboxRepository {
     required int retryCount,
     required DateTime nextRetryAt,
     required String error,
+    SyncQueueStatus status = SyncQueueStatus.pending,
   }) async {
     final db = await _db;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
     await db.update(
       'sync_outbox',
       {
-        'status': SyncQueueStatus.pending.value,
+        'status': status.value,
         'retry_count': retryCount,
         'next_retry_at': nextRetryAt.toUtc().toIso8601String(),
+        'last_attempted_at': nowIso,
         'last_error': error,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
+        'updated_at': nowIso,
       },
       where: 'operation_id = ?',
       whereArgs: [operationId],
@@ -210,17 +262,34 @@ class SyncOutboxRepository {
     required String error,
   }) async {
     final db = await _db;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
     await db.update(
       'sync_outbox',
       {
         'status': SyncQueueStatus.failed.value,
         'retry_count': retryCount,
+        'last_attempted_at': nowIso,
         'last_error': error,
         'next_retry_at': null,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
+        'updated_at': nowIso,
       },
       where: 'operation_id = ?',
       whereArgs: [operationId],
+    );
+  }
+
+  /// Releases auth-paused items once a valid session is restored.
+  Future<void> releaseAuthRequired(String userId) async {
+    final db = await _db;
+    await db.update(
+      'sync_outbox',
+      {
+        'status': SyncQueueStatus.pending.value,
+        'next_retry_at': null,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'user_id = ? AND status = ?',
+      whereArgs: [userId, SyncQueueStatus.authRequired.value],
     );
   }
 
@@ -235,11 +304,12 @@ class SyncOutboxRepository {
         'next_retry_at': null,
         'updated_at': nowIso,
       },
-      where: 'user_id = ? AND status IN (?, ?)',
+      where: 'user_id = ? AND status IN (?, ?, ?)',
       whereArgs: [
         userId,
         SyncQueueStatus.failed.value,
         SyncQueueStatus.pending.value,
+        SyncQueueStatus.authRequired.value,
       ],
     );
   }
@@ -255,6 +325,7 @@ class SyncOutboxRepository {
     int syncing = 0;
     int failed = 0;
     int conflict = 0;
+    int authRequired = 0;
     for (final row in rows) {
       final status = row['status'] as String?;
       final cnt = (row['cnt'] as num?)?.toInt() ?? 0;
@@ -262,12 +333,14 @@ class SyncOutboxRepository {
       if (status == SyncQueueStatus.syncing.value) syncing = cnt;
       if (status == SyncQueueStatus.failed.value) failed = cnt;
       if (status == SyncQueueStatus.conflict.value) conflict = cnt;
+      if (status == SyncQueueStatus.authRequired.value) authRequired = cnt;
     }
     return SyncQueueCounts(
       pending: pending,
       syncing: syncing,
       failed: failed,
       conflict: conflict,
+      authRequired: authRequired,
     );
   }
 

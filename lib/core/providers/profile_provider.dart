@@ -12,23 +12,16 @@ class ProfileProvider extends ChangeNotifier {
   ProfileProvider({
     ProfileLocalDatasource? local,
     AvatarImageService? avatarService,
-    Future<void> Function()? onSync,
-    Future<void> Function()? onLocalSaveSuccess,
-    void Function(Object error)? onLocalSaveError,
-    String? Function()? userIdProvider,
-    String? Function()? emailProvider,
-    DateTime? Function()? accountCreatedAtProvider,
-    String? Function()? authDisplayNameProvider,
+    this._onSync,
+    this._onLocalSaveSuccess,
+    this._onLocalSaveError,
+    this._userIdProvider,
+    this._emailProvider,
+    this._accountCreatedAtProvider,
+    this._authDisplayNameProvider,
     Stream<String>? remoteSyncStream,
   })  : _local = local ?? ProfileLocalDatasource(),
-        _avatarService = avatarService ?? AvatarImageService(),
-        _onSync = onSync,
-        _onLocalSaveSuccess = onLocalSaveSuccess,
-        _onLocalSaveError = onLocalSaveError,
-        _userIdProvider = userIdProvider,
-        _emailProvider = emailProvider,
-        _accountCreatedAtProvider = accountCreatedAtProvider,
-        _authDisplayNameProvider = authDisplayNameProvider {
+        _avatarService = avatarService ?? AvatarImageService() {
     if (remoteSyncStream != null) {
       _remoteSub = remoteSyncStream.listen((syncedUserId) {
         if (_currentUserId == syncedUserId) {

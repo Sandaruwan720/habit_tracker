@@ -26,18 +26,13 @@ class AccentColorOption {
 class PreferencesProvider extends ChangeNotifier {
   PreferencesProvider({
     PreferencesLocalDatasource? local,
-    Future<void> Function()? onSync,
-    Future<void> Function()? onLocalSaveSuccess,
-    void Function(Object error)? onLocalSaveError,
-    void Function(UserPreferencesEntity prefs)? onPreferencesApplied,
-    String? Function()? userIdProvider,
+    this._onSync,
+    this._onLocalSaveSuccess,
+    this._onLocalSaveError,
+    this._onPreferencesApplied,
+    this._userIdProvider,
     Stream<String>? remoteSyncStream,
-  })  : _local = local ?? PreferencesLocalDatasource(),
-        _onSync = onSync,
-        _onLocalSaveSuccess = onLocalSaveSuccess,
-        _onLocalSaveError = onLocalSaveError,
-        _onPreferencesApplied = onPreferencesApplied,
-        _userIdProvider = userIdProvider {
+  })  : _local = local ?? PreferencesLocalDatasource() {
     if (remoteSyncStream != null) {
       _remoteSub = remoteSyncStream.listen((syncedUserId) {
         if (_currentUserId == syncedUserId) {
