@@ -53,7 +53,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_username_unique
   WHERE username IS NOT NULL AND LENGTH(TRIM(username)) > 0;
 
 CREATE TABLE IF NOT EXISTS public.user_preferences (
-  user_id                        UUID        PRIMARY KEY REFERENCES public.profiles(user_id) ON DELETE CASCADE,
+  user_id                        UUID        PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   theme_mode                     TEXT        NOT NULL DEFAULT 'dark' CHECK (theme_mode IN ('system', 'light', 'dark')),
   accent_color_key               TEXT        NOT NULL DEFAULT 'indigo',
   language_code                  TEXT        NOT NULL DEFAULT 'en',
@@ -70,12 +70,14 @@ CREATE TABLE IF NOT EXISTS public.user_preferences (
   show_streaks                   BOOLEAN     NOT NULL DEFAULT TRUE,
   show_progress_percent          BOOLEAN     NOT NULL DEFAULT TRUE,
   notifications_enabled          BOOLEAN     NOT NULL DEFAULT FALSE,
+  reminders_enabled              BOOLEAN     NOT NULL DEFAULT FALSE,
   daily_habit_reminders          BOOLEAN     NOT NULL DEFAULT TRUE,
   weekly_progress_reminders      BOOLEAN     NOT NULL DEFAULT TRUE,
   monthly_progress_summaries     BOOLEAN     NOT NULL DEFAULT FALSE,
   incomplete_habit_reminders     BOOLEAN     NOT NULL DEFAULT TRUE,
   streak_reminders               BOOLEAN     NOT NULL DEFAULT TRUE,
   goal_achievement_notifications BOOLEAN     NOT NULL DEFAULT TRUE,
+  celebrations                   BOOLEAN     NOT NULL DEFAULT TRUE,
   quiet_hours_enabled            BOOLEAN     NOT NULL DEFAULT FALSE,
   quiet_hours_start              TEXT        NOT NULL DEFAULT '22:00',
   quiet_hours_end                TEXT        NOT NULL DEFAULT '07:00',
@@ -86,6 +88,7 @@ CREATE TABLE IF NOT EXISTS public.user_preferences (
   app_lock_enabled               BOOLEAN     NOT NULL DEFAULT FALSE,
   biometrics_enabled             BOOLEAN     NOT NULL DEFAULT FALSE,
   version                        BIGINT      NOT NULL DEFAULT 1,
+  created_at                     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at                     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -131,12 +134,19 @@ CREATE TABLE IF NOT EXISTS public.tasks (
 );
 
 ALTER TABLE public.user_preferences
-  ADD COLUMN IF NOT EXISTS wifi_only_sync BOOLEAN NOT NULL DEFAULT FALSE;
+  ADD COLUMN IF NOT EXISTS reminders_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS celebrations BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS wifi_only_sync BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 CREATE SEQUENCE IF NOT EXISTS public.sync_revision_seq START 1;
+GRANT USAGE, SELECT ON SEQUENCE public.sync_revision_seq TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.assign_sync_metadata()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
   NEW.updated_at = NOW();
   NEW.server_revision = nextval('public.sync_revision_seq');

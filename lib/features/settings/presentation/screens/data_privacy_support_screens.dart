@@ -20,11 +20,17 @@ class DataManagementScreen extends StatefulWidget {
     super.key,
     this.syncListenable,
     this.onSyncNow,
+    this.onRetryFailed,
+    this.onVerifyLocalDb,
+    this.onCheckSupabase,
     this.exportService,
   });
 
   final ValueListenable<SyncUiState>? syncListenable;
   final VoidCallback? onSyncNow;
+  final VoidCallback? onRetryFailed;
+  final Future<DatabaseVerificationResult> Function()? onVerifyLocalDb;
+  final Future<SupabaseHealthResult> Function()? onCheckSupabase;
   final DataExportBackupService? exportService;
 
   @override
@@ -33,12 +39,17 @@ class DataManagementScreen extends StatefulWidget {
 
 class _DataManagementScreenState extends State<DataManagementScreen> {
   bool _busy = false;
+  bool _checkingHealth = false;
   late final DataExportBackupService _exportService;
+  DatabaseVerificationResult? _dbVerification;
+  SupabaseHealthResult? _supabaseHealth;
+  LocalStorageStats? _stats;
 
   @override
   void initState() {
     super.initState();
     _exportService = widget.exportService ?? DataExportBackupService();
+    _refreshLocalMetrics();
   }
 
   String? get _userId {
@@ -47,6 +58,170 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
     } catch (_) {
       return null;
     }
+  }
+
+  String? get _userEmail {
+    try {
+      return Supabase.instance.client.auth.currentUser?.email;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _refreshLocalMetrics() async {
+    final uid = _userId;
+    try {
+      final dbRes =
+          await (widget.onVerifyLocalDb?.call() ?? DatabaseHelper.verifyDatabase());
+      LocalStorageStats? stats;
+      if (uid != null) {
+        stats = await DatabaseHelper.getLocalStorageStats(uid);
+      }
+      if (!mounted) return;
+      setState(() {
+        _dbVerification = dbRes;
+        if (stats != null) _stats = stats;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _verifyLocalDb() async {
+    final c = context.appColors;
+    setState(() => _checkingHealth = true);
+    try {
+      await _refreshLocalMetrics();
+      if (!mounted) return;
+      final ok = _dbVerification?.isHealthy ?? false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Local database verified (${_dbVerification?.integrityResult ?? 'ok'}).'
+                : 'Local database check reported an issue: ${_dbVerification?.errorMessage ?? 'unavailable'}',
+          ),
+          backgroundColor: ok ? c.completion : c.error,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _checkingHealth = false);
+    }
+  }
+
+  Future<SupabaseHealthResult> _defaultCheckSupabase() async {
+    final checkedAt = DateTime.now().toUtc();
+    final uid = _userId;
+    if (uid == null) {
+      return SupabaseHealthResult(
+        isConnected: false,
+        isAuthenticated: false,
+        habitsReachable: false,
+        preferencesReachable: false,
+        statusMessage: 'Sign in required before checking Supabase',
+        checkedAt: checkedAt,
+      );
+    }
+    final sw = Stopwatch()..start();
+    bool habitsOk = false;
+    bool prefsOk = false;
+    String? err;
+    try {
+      await Supabase.instance.client
+          .from('habits')
+          .select('id')
+          .eq('user_id', uid)
+          .limit(1);
+      habitsOk = true;
+    } catch (e) {
+      err = e.toString();
+    }
+    try {
+      await Supabase.instance.client
+          .from('user_preferences')
+          .select('user_id')
+          .eq('user_id', uid)
+          .limit(1);
+      prefsOk = true;
+    } catch (e) {
+      err ??= e.toString();
+    }
+    sw.stop();
+    final connected = habitsOk && prefsOk;
+    return SupabaseHealthResult(
+      isConnected: connected,
+      isAuthenticated: true,
+      userId: uid,
+      habitsReachable: habitsOk,
+      preferencesReachable: prefsOk,
+      latencyMs: sw.elapsedMilliseconds,
+      statusMessage: connected
+          ? 'Connected (${sw.elapsedMilliseconds} ms)'
+          : (err ?? 'Supabase check failed'),
+      checkedAt: checkedAt,
+    );
+  }
+
+  Future<void> _checkSupabaseConnection() async {
+    final c = context.appColors;
+    setState(() => _checkingHealth = true);
+    try {
+      final result = await (widget.onCheckSupabase?.call() ??
+          _defaultCheckSupabase());
+      if (!mounted) return;
+      setState(() => _supabaseHealth = result);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.statusMessage),
+          backgroundColor: result.isConnected ? c.completion : c.error,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _checkingHealth = false);
+    }
+  }
+
+  Future<void> _copySanitizedDiagnostics() async {
+    final c = context.appColors;
+    await _refreshLocalMetrics();
+    final sync = widget.syncListenable?.value;
+    final supa = _supabaseHealth;
+    final db = _dbVerification;
+    final stats = _stats;
+
+    final buf = StringBuffer()
+      ..writeln('HabitFlow Sanitized Diagnostics (${DateTime.now().toUtc().toIso8601String()})')
+      ..writeln('Local DB Initialized: ${db?.isInitialized ?? DatabaseHelper.isInitialized}')
+      ..writeln('Local DB Backend: ${db?.backend ?? DatabaseHelper.storageBackendLabel}')
+      ..writeln('Local DB Persistent: ${db?.isPersistent ?? DatabaseHelper.isPersistentStorageAvailable}')
+      ..writeln('Local DB Integrity: ${db?.integrityResult ?? 'not run'}')
+      ..writeln('Auth Status: ${_userId != null ? 'authenticated (${_userEmail ?? 'user'})' : 'signed out'}')
+      ..writeln('Supabase Status: ${supa?.statusMessage ?? 'not checked'}')
+      ..writeln('Last Local Save: ${DatabaseHelper.lastLocalSaveAt?.toUtc().toIso8601String() ?? 'none'}')
+      ..writeln('Last Cloud Sync: ${sync?.lastSyncedAt?.toUtc().toIso8601String() ?? 'never'}')
+      ..writeln('Pending Ops: ${stats?.pendingOutboxCount ?? sync?.pendingCount ?? 0}')
+      ..writeln('Failed Ops: ${stats?.failedOutboxCount ?? sync?.failedCount ?? 0}')
+      ..writeln('Next Scheduled Retry: ${stats?.nextScheduledRetryAt?.toUtc().toIso8601String() ?? 'none'}');
+
+    if (stats != null) {
+      buf.writeln(
+        'Entities: habits=${stats.habitsCount}, logs=${stats.logsCount}, tasks=${stats.tasksCount}, profiles=${stats.profilesCount}, prefs=${stats.preferencesCount}',
+      );
+    }
+    final err = sync?.localErrorMessage ??
+        sync?.errorMessage ??
+        stats?.lastOutboxError ??
+        db?.errorMessage;
+    if (err != null && err.isNotEmpty) {
+      buf.writeln('Last Error: $err');
+    }
+
+    await Clipboard.setData(ClipboardData(text: buf.toString()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Sanitized diagnostics copied to clipboard.'),
+        backgroundColor: c.completion,
+      ),
+    );
   }
 
   Future<void> _exportData({required bool asCsv}) async {
@@ -203,8 +378,9 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
 
   String _syncLabel(SyncUiState s) {
     final kind = s.resolvedKind;
-    if (kind == SyncStatusKind.localSaveFailed) return 'Unable to save locally';
-    if (kind == SyncStatusKind.syncing) return 'Syncing your data...';
+    if (kind == SyncStatusKind.localSaveFailed) return 'Local save failed';
+    if (kind == SyncStatusKind.saving) return 'Saving...';
+    if (kind == SyncStatusKind.syncing) return 'Syncing to cloud...';
     if (kind == SyncStatusKind.synced &&
         s.pendingCount == 0 &&
         s.failedCount == 0) {
@@ -212,11 +388,15 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
     }
     if (s.wifiOnlyPaused) return 'Waiting for Wi-Fi connection';
     if (kind == SyncStatusKind.authRequired) {
-      return 'Sync paused — sign in required';
+      return 'Authentication required';
     }
-    if (kind == SyncStatusKind.offline) return 'Waiting for internet connection';
-    if (kind == SyncStatusKind.failed) return 'Sync failed — retry available';
-    if (s.pendingCount > 0) return 'Changes pending (${s.pendingCount})';
+    if (kind == SyncStatusKind.offline) {
+      return 'Offline — changes saved locally';
+    }
+    if (kind == SyncStatusKind.failed) {
+      return 'Cloud sync failed — local data protected';
+    }
+    if (s.pendingCount > 0) return 'Saved locally — waiting for sync';
     return 'Saved locally';
   }
 
@@ -324,30 +504,86 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
                   },
                 ),
               const SizedBox(height: 22),
-              if (_userId != null) ...[
-                const SettingsSectionHeader(title: 'Local Storage Usage'),
-                FutureBuilder<LocalStorageStats>(
-                  future: DatabaseHelper.getLocalStorageStats(_userId!),
-                  builder: (_, snap) {
-                    final stats = snap.data;
-                    return SettingsSurfaceCard(
+              const SettingsSectionHeader(title: 'Data Health & Diagnostics'),
+              SettingsSurfaceCard(
+                children: [
+                  SettingsNavTile(
+                    icon: Icons.storage_rounded,
+                    title:
+                        'Local Database (${_dbVerification?.isInitialized ?? DatabaseHelper.isInitialized ? "Initialized" : "Closed"})',
+                    subtitle:
+                        '${_dbVerification?.backend ?? DatabaseHelper.storageBackendLabel} • Persistent: ${(_dbVerification?.isPersistent ?? DatabaseHelper.isPersistentStorageAvailable) ? "Yes" : "Unavailable"}',
+                    trailingText:
+                        _dbVerification?.integrityResult.toUpperCase() ?? '',
+                  ),
+                  SettingsNavTile(
+                    icon: Icons.cloud_queue_rounded,
+                    title: 'Supabase Connection & Auth',
+                    subtitle:
+                        '${_userId != null ? "Authenticated (${_userEmail ?? "active user"})" : "Not signed in"} • ${_supabaseHealth?.statusMessage ?? "Tap Check Supabase to verify"}',
+                    trailingText: _supabaseHealth == null
+                        ? ''
+                        : (_supabaseHealth!.isConnected ? 'OK' : 'Issue'),
+                  ),
+                  if (_stats != null) ...[
+                    SettingsNavTile(
+                      icon: Icons.dataset_outlined,
+                      title: 'Local Records by Entity',
+                      subtitle:
+                          'Habits: ${_stats!.habitsCount} • Logs: ${_stats!.logsCount} • Tasks: ${_stats!.tasksCount} • Profiles: ${_stats!.profilesCount} • Prefs: ${_stats!.preferencesCount}',
+                      trailingText: '${_stats!.totalRecords} total',
+                    ),
+                    SettingsNavTile(
+                      icon: Icons.sync_alt_rounded,
+                      title: 'Outbox Queue & Timestamps',
+                      subtitle:
+                          'Pending: ${_stats!.pendingOutboxCount} • Failed: ${_stats!.failedOutboxCount} • Last local save: ${DatabaseHelper.lastLocalSaveAt?.toLocal().toString().substring(0, 19) ?? "none"}\n'
+                          'Next retry: ${_stats!.nextScheduledRetryAt?.toLocal().toString().substring(0, 19) ?? "none"}',
+                    ),
+                  ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        SettingsNavTile(
-                          icon: Icons.storage_rounded,
-                          title: 'Local SQLite Database',
-                          subtitle: stats == null
-                              ? 'Calculating local storage records...'
-                              : '${stats.habitsCount} habits • ${stats.logsCount} completions • ${stats.tasksCount} tasks • ${stats.pendingOutboxCount} queued',
-                          trailingText: stats == null
-                              ? ''
-                              : '${stats.totalRecords} items',
+                        if (widget.onSyncNow != null)
+                          OutlinedButton.icon(
+                            onPressed: _checkingHealth ? null : widget.onSyncNow,
+                            icon: const Icon(Icons.sync_rounded, size: 16),
+                            label: const Text('Sync Now'),
+                          ),
+                        if (widget.onRetryFailed != null ||
+                            widget.onSyncNow != null)
+                          OutlinedButton.icon(
+                            onPressed: _checkingHealth
+                                ? null
+                                : (widget.onRetryFailed ?? widget.onSyncNow),
+                            icon: const Icon(Icons.refresh_rounded, size: 16),
+                            label: const Text('Retry Failed Operations'),
+                          ),
+                        OutlinedButton.icon(
+                          onPressed: _checkingHealth ? null : _verifyLocalDb,
+                          icon: const Icon(Icons.verified_outlined, size: 16),
+                          label: const Text('Verify Local Database'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed:
+                              _checkingHealth ? null : _checkSupabaseConnection,
+                          icon: const Icon(Icons.cloud_done_outlined, size: 16),
+                          label: const Text('Check Supabase Connection'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _copySanitizedDiagnostics,
+                          icon: const Icon(Icons.copy_all_outlined, size: 16),
+                          label: const Text('Copy Sanitized Diagnostics'),
                         ),
                       ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 22),
-              ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 22),
               const SettingsSectionHeader(title: 'Export, Backup & Restore'),
               SettingsSurfaceCard(
                 children: [

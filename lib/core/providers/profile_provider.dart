@@ -13,6 +13,7 @@ class ProfileProvider extends ChangeNotifier {
     ProfileLocalDatasource? local,
     AvatarImageService? avatarService,
     this._onSync,
+    this._onLocalSaveStart,
     this._onLocalSaveSuccess,
     this._onLocalSaveError,
     this._userIdProvider,
@@ -34,6 +35,7 @@ class ProfileProvider extends ChangeNotifier {
   final ProfileLocalDatasource _local;
   final AvatarImageService _avatarService;
   final Future<void> Function()? _onSync;
+  final VoidCallback? _onLocalSaveStart;
   final Future<void> Function()? _onLocalSaveSuccess;
   final void Function(Object error)? _onLocalSaveError;
   final String? Function()? _userIdProvider;
@@ -153,6 +155,7 @@ class ProfileProvider extends ChangeNotifier {
     _isSaving = true;
     notifyListeners();
     try {
+      _onLocalSaveStart?.call();
       final latest = await _local.getProfile(userId) ?? _profile;
       final nextVersion = (latest?.version ?? updated.version) + 1;
       final saved = UserProfileModel.fromEntity(
@@ -190,6 +193,7 @@ class ProfileProvider extends ChangeNotifier {
     _isSaving = true;
     notifyListeners();
     try {
+      _onLocalSaveStart?.call();
       final current = await _local.getProfile(userId) ??
           _profile ??
           UserProfileEntity(
@@ -239,6 +243,7 @@ class ProfileProvider extends ChangeNotifier {
     _isSaving = true;
     notifyListeners();
     try {
+      _onLocalSaveStart?.call();
       final current = await _local.getProfile(userId) ?? _profile;
       if (current == null) throw StateError('Profile not initialized');
       await _avatarService.deleteLocalAvatarFile(current.localAvatarPath);

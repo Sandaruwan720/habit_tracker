@@ -50,7 +50,10 @@ Future<void> main() async {
   )..initialize();
 
   final initialPrefsProvider = PreferencesProvider(
-    onSync: () => syncManager.syncNow(),
+    onSync: () => syncManager.scheduleSync(
+      debounce: const Duration(milliseconds: 250),
+    ),
+    onLocalSaveStart: syncManager.recordLocalSaveStart,
     onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
     onLocalSaveError: syncManager.recordLocalSaveFailure,
     remoteSyncStream: syncManager.onRemoteChangesApplied,
@@ -84,7 +87,7 @@ Future<void> main() async {
     preferencesProvider: initialPrefsProvider,
     syncListenable: syncManager.state,
     onRetrySync: () => syncManager.syncNow(forceRetryFailed: true),
-    onSyncAndWait: () => syncManager.syncNow(manual: true),
+    onSyncAndWait: () => syncManager.syncNow(forceRetryFailed: true, manual: true),
     reminderService: reminderService,
   ));
 }
@@ -125,6 +128,7 @@ class HabitTrackerApp extends StatelessWidget {
               onSync: () => syncManager.scheduleSync(
                 debounce: const Duration(milliseconds: 250),
               ),
+              onLocalSaveStart: syncManager.recordLocalSaveStart,
               onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
               onLocalSaveError: syncManager.recordLocalSaveFailure,
               remoteSyncStream: syncManager.onRemoteChangesApplied,
@@ -138,6 +142,7 @@ class HabitTrackerApp extends StatelessWidget {
               onSync: () => syncManager.scheduleSync(
                 debounce: const Duration(milliseconds: 250),
               ),
+              onLocalSaveStart: syncManager.recordLocalSaveStart,
               onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
               onLocalSaveError: syncManager.recordLocalSaveFailure,
               remoteSyncStream: syncManager.onRemoteChangesApplied,
@@ -151,6 +156,7 @@ class HabitTrackerApp extends StatelessWidget {
               onSync: () => syncManager.scheduleSync(
                 debounce: const Duration(milliseconds: 250),
               ),
+              onLocalSaveStart: syncManager.recordLocalSaveStart,
               onLocalSaveSuccess: () => syncManager.recordLocalSaveSuccess(),
               onLocalSaveError: syncManager.recordLocalSaveFailure,
               remoteSyncStream: syncManager.onRemoteChangesApplied,

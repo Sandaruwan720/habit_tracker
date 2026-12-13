@@ -4,9 +4,13 @@
 -- ─────────────────────────────────────────────────────────────────────────────
 
 CREATE SEQUENCE IF NOT EXISTS public.sync_revision_seq START 1;
+GRANT USAGE, SELECT ON SEQUENCE public.sync_revision_seq TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.assign_sync_metadata()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
   NEW.updated_at = NOW();
   NEW.server_revision = nextval('public.sync_revision_seq');
@@ -20,7 +24,10 @@ END;
 $$ LANGUAGE plpgsql;
 
 ALTER TABLE public.user_preferences
-  ADD COLUMN IF NOT EXISTS wifi_only_sync BOOLEAN NOT NULL DEFAULT FALSE;
+  ADD COLUMN IF NOT EXISTS reminders_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS celebrations BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS wifi_only_sync BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 ALTER TABLE public.habits
   ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ,

@@ -15,7 +15,7 @@
             "request": "launch",
             "program": "lib/main.dart",
             "deviceId": "edge",
-            "toolArgs": ["--dart-define-from-file=dev-login.local.json"]
+            "toolArgs": ["--web-port=8080", "--dart-define-from-file=dev-login.local.json"]
         }
     ]
 }

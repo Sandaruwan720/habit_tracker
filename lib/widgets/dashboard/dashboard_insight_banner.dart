@@ -96,6 +96,10 @@ class _SyncStatusPill extends StatelessWidget {
       color = c.error;
       icon = Icons.error_outline_rounded;
       label = 'Unable to save locally';
+    } else if (kind == SyncStatusKind.saving) {
+      color = c.accent;
+      icon = Icons.save_outlined;
+      label = 'Saving...';
     } else if (kind == SyncStatusKind.syncing) {
       color = c.accent;
       icon = Icons.sync_rounded;

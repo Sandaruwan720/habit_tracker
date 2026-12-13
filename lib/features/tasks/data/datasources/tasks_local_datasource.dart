@@ -73,6 +73,8 @@ class TasksLocalDatasource {
         baseVersion: task.version,
       );
     });
+    await DatabaseHelper.flushPersistence();
+    DatabaseHelper.recordLocalSaveTimestamp();
   }
 
   Future<void> softDeleteTask(String id) async {
@@ -113,6 +115,8 @@ class TasksLocalDatasource {
         baseVersion: nextVersion,
       );
     });
+    await DatabaseHelper.flushPersistence();
+    DatabaseHelper.recordLocalSaveTimestamp();
   }
 
   Future<void> markTaskSynced(TaskModel task) =>

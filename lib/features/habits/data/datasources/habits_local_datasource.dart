@@ -75,6 +75,8 @@ class HabitsLocalDatasource {
         baseVersion: habit.version,
       );
     });
+    await DatabaseHelper.flushPersistence();
+    DatabaseHelper.recordLocalSaveTimestamp();
   }
 
   Future<void> softDeleteHabit(String id) async {
@@ -115,6 +117,8 @@ class HabitsLocalDatasource {
         baseVersion: nextVersion,
       );
     });
+    await DatabaseHelper.flushPersistence();
+    DatabaseHelper.recordLocalSaveTimestamp();
   }
 
   Future<void> markHabitSynced(HabitModel habit) =>
@@ -234,6 +238,8 @@ class HabitsLocalDatasource {
         baseVersion: log.version,
       );
     });
+    await DatabaseHelper.flushPersistence();
+    DatabaseHelper.recordLocalSaveTimestamp();
   }
 
   Future<void> softDeleteLog(String id) async {
@@ -274,6 +280,8 @@ class HabitsLocalDatasource {
         baseVersion: nextVersion,
       );
     });
+    await DatabaseHelper.flushPersistence();
+    DatabaseHelper.recordLocalSaveTimestamp();
   }
 
   Future<void> markLogSynced(HabitLogModel log) =>

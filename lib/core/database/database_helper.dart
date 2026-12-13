@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
@@ -19,10 +20,50 @@ class DatabaseHelper {
   static const Uuid _uuid = Uuid();
 
   static Database? _db;
+  static Future<Database>? _initFuture;
+  static DatabaseFactory? _activeFactory;
+  static String? _activeDbPath;
+  static String? _lastInitError;
+  static DateTime? _lastLocalSaveAt;
+  static bool _isTesting = false;
 
-  /// Returns the singleton database, initialising it on first call.
+  /// Whether the database has been initialized and is currently open.
+  static bool get isInitialized => _db != null;
+
+  /// Active database path or web database identifier.
+  static String get activeDatabasePath => _activeDbPath ?? _dbName;
+
+  /// Timestamp of the last confirmed local write.
+  static DateTime? get lastLocalSaveAt => _lastLocalSaveAt;
+
+  /// Error recorded if local persistent storage failed to initialize.
+  static String? get lastInitError => _lastInitError;
+
+  /// Human-readable storage backend name for diagnostics.
+  static String get storageBackendLabel {
+    if (_isTesting) return 'SQLite FFI (Automated Test)';
+    if (kIsWeb) return 'IndexedDB via sqflite_common_ffi_web (WASM)';
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      return 'SQLite FFI (${Platform.operatingSystem})';
+    }
+    return 'Native SQLite (${Platform.operatingSystem})';
+  }
+
+  /// Whether persistent storage initialized without falling back to memory.
+  static bool get isPersistentStorageAvailable =>
+      _db != null && _lastInitError == null && !_isTesting;
+
+  static void recordLocalSaveTimestamp() {
+    _lastLocalSaveAt = DateTime.now().toUtc();
+  }
+
+  /// Returns the singleton database, initialising it safely on first call.
   static Future<Database> get database async {
-    _db ??= await _init();
+    if (_db != null) return _db!;
+    _initFuture ??= _init().whenComplete(() {
+      _initFuture = null;
+    });
+    _db = await _initFuture!;
     return _db!;
   }
 
@@ -36,10 +77,15 @@ class DatabaseHelper {
     OnDatabaseVersionChangeFn? onUpgradeOverride,
   }) async {
     await close();
+    _isTesting = true;
+    _lastInitError = null;
+    _activeFactory = factory;
+    _activeDbPath = dbPath;
     _db = await factory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
         version: version,
+        onConfigure: _onConfigure,
         onCreate: onCreateOverride ?? _onCreate,
         onUpgrade: onUpgradeOverride ?? _onUpgrade,
       ),
@@ -48,16 +94,21 @@ class DatabaseHelper {
   }
 
   /// Re-opens an existing database file with the current schema version (used to
-  /// verify v1/v2 -> v3 non-destructive migrations in tests).
+  /// verify v1/v2 -> v5 non-destructive migrations in tests).
   static Future<Database> reopenWithFactory(
     DatabaseFactory factory,
     String dbPath,
   ) async {
     await close();
+    _isTesting = true;
+    _lastInitError = null;
+    _activeFactory = factory;
+    _activeDbPath = dbPath;
     _db = await factory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
         version: _dbVersion,
+        onConfigure: _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       ),
@@ -69,17 +120,53 @@ class DatabaseHelper {
   // Initialisation
   // ---------------------------------------------------------------------------
 
+  static Future<void> _onConfigure(Database db) async {
+    await db.execute('PRAGMA foreign_keys = ON');
+  }
+
   static Future<Database> _init() async {
-    final factory = _databaseFactory;
-    final databasePath = path.join(await factory.getDatabasesPath(), _dbName);
-    return factory.openDatabase(
-      databasePath,
-      options: OpenDatabaseOptions(
-        version: _dbVersion,
-        onCreate: _onCreate,
-        onUpgrade: _onUpgrade,
-      ),
-    );
+    try {
+      _isTesting = false;
+      final factory = _databaseFactory;
+      _activeFactory = factory;
+      if (kIsWeb) {
+        // Ensure global sqflite callers also resolve through the persistent WASM factory.
+        databaseFactory = factory;
+        _activeDbPath = _dbName;
+      } else {
+        _activeDbPath = path.join(await factory.getDatabasesPath(), _dbName);
+      }
+
+      final db = await factory.openDatabase(
+        _activeDbPath!,
+        options: OpenDatabaseOptions(
+          version: _dbVersion,
+          onConfigure: _onConfigure,
+          onCreate: _onCreate,
+          onUpgrade: _onUpgrade,
+        ),
+      );
+      _lastInitError = null;
+      return db;
+    } catch (e) {
+      _lastInitError = e.toString();
+      rethrow;
+    }
+  }
+
+  /// Ensures buffered IndexedDB writes on Flutter Web are flushed before
+  /// reporting save success or refreshing the page.
+  static Future<void> flushPersistence() async {
+    if (!kIsWeb || _isTesting) return;
+    final factory = _activeFactory;
+    final dbPath = _activeDbPath;
+    if (factory == null || dbPath == null) return;
+    try {
+      await factory.readDatabaseBytes(dbPath);
+    } catch (e) {
+      _lastInitError = 'Web IndexedDB flush failed: $e';
+      rethrow;
+    }
   }
 
   static DatabaseFactory get _databaseFactory {
@@ -559,7 +646,7 @@ class DatabaseHelper {
     });
   }
 
-  /// Returns summarized local SQLite record counts for [userId].
+  /// Returns summarized local SQLite record counts and queue health for [userId].
   static Future<LocalStorageStats> getLocalStorageStats(String userId) async {
     final db = await database;
     Future<int> countWhere(String table, String where) async {
@@ -574,40 +661,160 @@ class DatabaseHelper {
     final logsCount =
         await countWhere('habit_logs', 'user_id = ? AND is_deleted = 0');
     final tasksCount = await countWhere('tasks', 'user_id = ? AND is_deleted = 0');
-    final outboxRows = await db.rawQuery(
-      "SELECT COUNT(*) AS cnt FROM sync_outbox WHERE user_id = ? AND status != 'synced'",
+    final profilesCount =
+        await countWhere('user_profiles', 'user_id = ? AND is_deleted = 0');
+    final preferencesCount =
+        await countWhere('user_preferences', 'user_id = ? AND is_deleted = 0');
+
+    final outboxPendingRows = await db.rawQuery(
+      "SELECT COUNT(*) AS cnt FROM sync_outbox WHERE user_id = ? AND status IN ('pending', 'syncing', 'auth_required')",
       [userId],
     );
-    final pendingOutboxCount = (outboxRows.first['cnt'] as num?)?.toInt() ?? 0;
+    final pendingOutboxCount =
+        (outboxPendingRows.first['cnt'] as num?)?.toInt() ?? 0;
+
+    final outboxFailedRows = await db.rawQuery(
+      "SELECT COUNT(*) AS cnt FROM sync_outbox WHERE user_id = ? AND status = 'failed'",
+      [userId],
+    );
+    final failedOutboxCount =
+        (outboxFailedRows.first['cnt'] as num?)?.toInt() ?? 0;
+
+    final nextRetryRows = await db.query(
+      'sync_outbox',
+      columns: ['next_retry_at'],
+      where: "user_id = ? AND status = 'pending' AND next_retry_at IS NOT NULL",
+      whereArgs: [userId],
+      orderBy: 'next_retry_at ASC',
+      limit: 1,
+    );
+    final nextRetryRaw = nextRetryRows.isNotEmpty
+        ? nextRetryRows.first['next_retry_at'] as String?
+        : null;
+
+    final lastErrRows = await db.query(
+      'sync_outbox',
+      columns: ['last_error'],
+      where: 'user_id = ? AND last_error IS NOT NULL',
+      whereArgs: [userId],
+      orderBy: 'updated_at DESC',
+      limit: 1,
+    );
+    final lastError = lastErrRows.isNotEmpty
+        ? lastErrRows.first['last_error'] as String?
+        : null;
 
     return LocalStorageStats(
       habitsCount: habitsCount,
       logsCount: logsCount,
       tasksCount: tasksCount,
+      profilesCount: profilesCount,
+      preferencesCount: preferencesCount,
       pendingOutboxCount: pendingOutboxCount,
+      failedOutboxCount: failedOutboxCount,
+      nextScheduledRetryAt:
+          nextRetryRaw != null ? DateTime.tryParse(nextRetryRaw) : null,
+      lastOutboxError: lastError,
     );
+  }
+
+  /// Non-destructive verification reading SQLite integrity & persistent storage.
+  static Future<DatabaseVerificationResult> verifyDatabase() async {
+    final checkedAt = DateTime.now().toUtc();
+    try {
+      final db = await database;
+      await flushPersistence();
+      final pragmaRows = await db.rawQuery('PRAGMA integrity_check');
+      final integrityMsg = pragmaRows.isNotEmpty
+          ? (pragmaRows.first.values.first?.toString() ?? 'ok')
+          : 'ok';
+      final ok = integrityMsg.toLowerCase() == 'ok';
+      bool fileExists = true;
+      if (_activeFactory != null &&
+          _activeDbPath != null &&
+          _activeDbPath != inMemoryDatabasePath) {
+        fileExists = await _activeFactory!.databaseExists(_activeDbPath!);
+      }
+      return DatabaseVerificationResult(
+        isHealthy: ok && fileExists,
+        isInitialized: _db != null,
+        isPersistent: _activeDbPath != inMemoryDatabasePath &&
+            _lastInitError == null &&
+            fileExists,
+        backend: storageBackendLabel,
+        databasePath: activeDatabasePath,
+        integrityResult: integrityMsg,
+        checkedAt: checkedAt,
+      );
+    } catch (e) {
+      return DatabaseVerificationResult(
+        isHealthy: false,
+        isInitialized: _db != null,
+        isPersistent: false,
+        backend: storageBackendLabel,
+        databasePath: activeDatabasePath,
+        integrityResult: 'error',
+        errorMessage: e.toString(),
+        checkedAt: checkedAt,
+      );
+    }
   }
 
   /// Closes the database — call during app teardown if needed.
   static Future<void> close() async {
     await _db?.close();
     _db = null;
+    _initFuture = null;
   }
 }
 
-/// Summary of locally persisted SQLite records for a single user.
+/// Summary of locally persisted SQLite records and queue status for a single user.
 class LocalStorageStats {
   const LocalStorageStats({
     this.habitsCount = 0,
     this.logsCount = 0,
     this.tasksCount = 0,
+    this.profilesCount = 0,
+    this.preferencesCount = 0,
     this.pendingOutboxCount = 0,
+    this.failedOutboxCount = 0,
+    this.nextScheduledRetryAt,
+    this.lastOutboxError,
   });
 
   final int habitsCount;
   final int logsCount;
   final int tasksCount;
+  final int profilesCount;
+  final int preferencesCount;
   final int pendingOutboxCount;
+  final int failedOutboxCount;
+  final DateTime? nextScheduledRetryAt;
+  final String? lastOutboxError;
 
-  int get totalRecords => habitsCount + logsCount + tasksCount;
+  int get totalRecords =>
+      habitsCount + logsCount + tasksCount + profilesCount + preferencesCount;
+}
+
+/// Non-destructive local SQLite health verification result.
+class DatabaseVerificationResult {
+  const DatabaseVerificationResult({
+    required this.isHealthy,
+    required this.isInitialized,
+    required this.isPersistent,
+    required this.backend,
+    required this.databasePath,
+    required this.integrityResult,
+    required this.checkedAt,
+    this.errorMessage,
+  });
+
+  final bool isHealthy;
+  final bool isInitialized;
+  final bool isPersistent;
+  final String backend;
+  final String databasePath;
+  final String integrityResult;
+  final DateTime checkedAt;
+  final String? errorMessage;
 }

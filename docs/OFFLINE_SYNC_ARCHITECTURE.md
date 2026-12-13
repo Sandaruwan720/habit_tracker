@@ -31,6 +31,27 @@ Managed in `lib/core/database/database_helper.dart` with non-destructive `onUpgr
   - Same-field collisions fall back deterministically using `server_revision` and server-controlled `updated_at`.
 - **RetryHandler**: Classifies connectivity/timeouts, rate limits / `5xx` transient errors (exponential backoff with jitter), auth expiration, and permanent RLS (`42501`) / schema validation errors (marked `failed` for manual recovery without infinite retry loops).
 
-## 5. Required Supabase Setup
-1. Execute `supabase_migration.sql` (or sequential migrations in `supabase/migrations/` through `005_sync_metadata_revisions.sql`) in **Supabase Dashboard -> SQL Editor**.
+## 5. Entity Mapping (Local SQLite <-> Supabase PostgreSQL)
+
+| Local SQLite Table | Supabase Table | Primary Key | Ownership Column | Sync Direction & Rules |
+|---|---|---|---|---|
+| `habits` | `public.habits` | `id` (TEXT UUID) | `user_id` | Bidirectional pull-then-push; soft-delete tombstone (`is_deleted = 1`, `deleted_at`); 3-way field merge via `base_payload` + `server_revision` |
+| `habit_logs` | `public.habit_logs` | `id` (TEXT UUID) | `user_id` (+ `habit_id` FK) | Bidirectional pull-then-push strictly after parent `habits`; partial unique index prevents duplicate completion occurrences |
+| `tasks` | `public.tasks` | `id` (TEXT UUID) | `user_id` | Bidirectional pull-then-push; soft-delete tombstone + 3-way field merge |
+| `user_profiles` | `public.profiles` | `user_id` (UUID) | `user_id` | Bidirectional upsert by `user_id`; local avatar bytes stored offline and uploaded asynchronously to private `avatars/<user_id>/...` Storage path |
+| `user_preferences` | `public.user_preferences` | `user_id` (UUID) | `user_id` | Bidirectional upsert by `user_id`; device fallback cache in `SharedPreferences` for theme pre-auth |
+| `sync_outbox` | *(Local only)* | `operation_id` | `user_id` | Durable transactional queue; survives restarts & refreshes; coalesces `create/update/delete` per record |
+| `sync_cursors` | *(Local only)* | `user_id` | `user_id` | Durable incremental pull checkpoint (`cursor_at`, `cursor_revision`) |
+| `sync_conflicts` | *(Local only)* | `id` | `user_id` | Local conflict resolution audit trail |
+
+## 6. Flutter Web & Browser Storage Architecture & Limitations
+- **Web SQLite Engine**: Uses `sqflite_common_ffi_web` backed by `web/sqflite_sw.js` (SharedWorker) and `web/sqlite3.wasm`, persisting SQLite blocks into browser IndexedDB (`sqflite_databases`).
+- **Write Durability**: Local datasource transactions invoke `DatabaseHelper.flushPersistence()` after commit so `IndexedDbFileSystem` flushes buffered WASM writes to IndexedDB before confirming local save status, preventing data loss on immediate browser refreshes (`F5`).
+- **Fixed Origin Port**: IndexedDB storage is strictly partitioned per browser origin (`scheme://host:port`). Always run local web builds on a fixed port (`--web-port=8080`, configured in `.vscode/launch.json`).
+- **Browser Storage Limitations**:
+  - Private / InPrivate Edge windows clear IndexedDB when the session closes.
+  - Clearing site data / browser cache or severe OS disk pressure eviction deletes browser-stored IndexedDB. Use **Settings -> Cloud Backup, Storage & Restore -> Export Full Backup (JSON)** or Cloud Sync for durable cross-session recovery.
+
+## 7. Required Supabase Setup
+1. Execute `supabase_data_persistence_fix.sql` (or sequential migrations in `supabase/migrations/` through `005_sync_metadata_revisions.sql`) in **Supabase Dashboard -> SQL Editor**.
 2. Deploy `supabase/functions/delete-account/index.ts` via `supabase functions deploy delete-account`.

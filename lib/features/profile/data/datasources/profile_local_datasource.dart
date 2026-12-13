@@ -38,6 +38,12 @@ class ProfileLocalDatasource {
     final db = await _db;
     final map = profile.toDbMap();
     await db.transaction((txn) async {
+      final existingRows = await txn.query(
+        'user_profiles',
+        where: 'user_id = ?',
+        whereArgs: [profile.userId],
+        limit: 1,
+      );
       await txn.insert(
         'user_profiles',
         map,
@@ -49,12 +55,17 @@ class ProfileLocalDatasource {
           userId: profile.userId,
           entity: 'user_profiles',
           recordId: profile.userId,
-          operationType: SyncOperationType.upsert,
+          operationType: existingRows.isEmpty
+              ? SyncOperationType.create
+              : SyncOperationType.update,
           payload: map,
+          basePayload: existingRows.isEmpty ? null : existingRows.first,
           baseVersion: profile.version,
         );
       }
     });
+    await DatabaseHelper.flushPersistence();
+    if (enqueueOutbox) DatabaseHelper.recordLocalSaveTimestamp();
     return profile;
   }
 

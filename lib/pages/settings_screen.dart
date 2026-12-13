@@ -483,6 +483,10 @@ class SettingsScreen extends StatelessWidget {
       statusTitle = 'Unable to save locally';
       statusColor = c.error;
       statusIcon = Icons.error_outline_rounded;
+    } else if (kind == SyncStatusKind.saving) {
+      statusTitle = 'Saving...';
+      statusColor = c.accent;
+      statusIcon = Icons.save_outlined;
     } else if (kind == SyncStatusKind.syncing) {
       statusTitle = 'Syncing your data...';
       statusColor = c.accent;
@@ -615,6 +619,7 @@ class SettingsScreen extends StatelessWidget {
               builder: (_) => DataManagementScreen(
                 syncListenable: syncListenable,
                 onSyncNow: onRetrySync,
+                onRetryFailed: onRetrySync,
               ),
             ),
           ),

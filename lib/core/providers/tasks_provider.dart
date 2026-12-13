@@ -13,6 +13,7 @@ class TasksProvider extends ChangeNotifier {
   TasksProvider({
     TasksRepository? repository,
     this._onSync,
+    this._onLocalSaveStart,
     this._onLocalSaveSuccess,
     this._onLocalSaveError,
     this._userIdProvider,
@@ -31,6 +32,7 @@ class TasksProvider extends ChangeNotifier {
 
   final TasksRepository _repo;
   final Future<void> Function()? _onSync;
+  final VoidCallback? _onLocalSaveStart;
   final Future<void> Function()? _onLocalSaveSuccess;
   final void Function(Object error)? _onLocalSaveError;
   final String Function()? _userIdProvider;
@@ -137,6 +139,7 @@ class TasksProvider extends ChangeNotifier {
     final userId = _userId;
     final now = DateTime.now();
     try {
+      _onLocalSaveStart?.call();
       final created = await _repo.createTask(TaskEntity(
         id: '',
         userId: userId,
@@ -163,6 +166,7 @@ class TasksProvider extends ChangeNotifier {
 
   Future<void> updateTask(TaskEntity task) async {
     try {
+      _onLocalSaveStart?.call();
       final updated = await _repo.updateTask(task);
       _tasks = _tasks.map((t) => t.id == updated.id ? updated : t).toList();
       notifyListeners();
@@ -180,6 +184,7 @@ class TasksProvider extends ChangeNotifier {
     final existing = _tasks[idx];
     final nextCompleted = !existing.isCompleted;
     try {
+      _onLocalSaveStart?.call();
       final updated = await _repo.updateTask(
         existing.copyWith(
           status: nextCompleted ? 'completed' : 'pending',
@@ -199,6 +204,7 @@ class TasksProvider extends ChangeNotifier {
 
   Future<void> deleteTask(String taskId) async {
     try {
+      _onLocalSaveStart?.call();
       await _repo.deleteTask(taskId);
       _tasks = _tasks.where((t) => t.id != taskId).toList();
       notifyListeners();

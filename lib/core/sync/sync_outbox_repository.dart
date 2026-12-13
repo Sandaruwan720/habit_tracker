@@ -230,6 +230,7 @@ class SyncOutboxRepository {
         );
       }
     });
+    await DatabaseHelper.flushPersistence();
   }
 
   Future<void> scheduleRetry(
@@ -290,6 +291,30 @@ class SyncOutboxRepository {
       },
       where: 'user_id = ? AND status = ?',
       whereArgs: [userId, SyncQueueStatus.authRequired.value],
+    );
+  }
+
+  /// Re-queues prior schema/RLS/setup failures once on startup so previously
+  /// failed operations recover automatically after server migrations run,
+  /// without discarding local data or clearing the queue.
+  Future<int> recoverRetryableFailedOnStartup(String userId) async {
+    final db = await _db;
+    return db.update(
+      'sync_outbox',
+      {
+        'status': SyncQueueStatus.pending.value,
+        'next_retry_at': null,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: "user_id = ? AND status = ? AND ("
+          "last_error LIKE '%RLS%' OR "
+          "last_error LIKE '%permission%' OR "
+          "last_error LIKE '%not migrated%' OR "
+          "last_error LIKE '%schema%' OR "
+          "last_error LIKE '%42501%' OR "
+          "last_error LIKE '%PGRST20%'"
+          ")",
+      whereArgs: [userId, SyncQueueStatus.failed.value],
     );
   }
 

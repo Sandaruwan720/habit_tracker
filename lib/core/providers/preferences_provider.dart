@@ -27,6 +27,7 @@ class PreferencesProvider extends ChangeNotifier {
   PreferencesProvider({
     PreferencesLocalDatasource? local,
     this._onSync,
+    this._onLocalSaveStart,
     this._onLocalSaveSuccess,
     this._onLocalSaveError,
     this._onPreferencesApplied,
@@ -80,6 +81,7 @@ class PreferencesProvider extends ChangeNotifier {
 
   final PreferencesLocalDatasource _local;
   final Future<void> Function()? _onSync;
+  final VoidCallback? _onLocalSaveStart;
   final Future<void> Function()? _onLocalSaveSuccess;
   final void Function(Object error)? _onLocalSaveError;
   final void Function(UserPreferencesEntity prefs)? _onPreferencesApplied;
@@ -179,6 +181,7 @@ class PreferencesProvider extends ChangeNotifier {
 
     if (userId == null) return;
     try {
+      _onLocalSaveStart?.call();
       final model = UserPreferencesModel.fromEntity(
         UserPreferencesEntity(
           userId: userId,
@@ -210,6 +213,7 @@ class PreferencesProvider extends ChangeNotifier {
           notificationSound: next.notificationSound,
           notificationVibration: next.notificationVibration,
           autoSyncEnabled: next.autoSyncEnabled,
+          wifiOnlySync: next.wifiOnlySync,
           appLockEnabled: next.appLockEnabled,
           biometricsEnabled: next.biometricsEnabled,
           createdAt: next.createdAt,

@@ -36,6 +36,12 @@ class PreferencesLocalDatasource {
     final db = await _db;
     final map = prefs.toDbMap();
     await db.transaction((txn) async {
+      final existingRows = await txn.query(
+        'user_preferences',
+        where: 'user_id = ?',
+        whereArgs: [prefs.userId],
+        limit: 1,
+      );
       await txn.insert(
         'user_preferences',
         map,
@@ -47,12 +53,17 @@ class PreferencesLocalDatasource {
           userId: prefs.userId,
           entity: 'user_preferences',
           recordId: prefs.userId,
-          operationType: SyncOperationType.upsert,
+          operationType: existingRows.isEmpty
+              ? SyncOperationType.create
+              : SyncOperationType.update,
           payload: map,
+          basePayload: existingRows.isEmpty ? null : existingRows.first,
           baseVersion: prefs.version,
         );
       }
     });
+    await DatabaseHelper.flushPersistence();
+    if (enqueueOutbox) DatabaseHelper.recordLocalSaveTimestamp();
     return prefs;
   }
 

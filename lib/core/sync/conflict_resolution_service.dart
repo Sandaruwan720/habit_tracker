@@ -30,7 +30,7 @@ class ConflictResolutionService {
     final recordId = remoteRow['id'] as String;
     final userId = remoteRow['user_id'] as String;
 
-    return db.transaction((txn) async {
+    final outcome = await db.transaction((txn) async {
       final nowIso = DateTime.now().toUtc().toIso8601String();
       final localRows = await txn.query(
         table,
@@ -257,6 +257,8 @@ class ConflictResolutionService {
 
       return outcome;
     });
+    await DatabaseHelper.flushPersistence();
+    return outcome;
   }
 
   Map<String, Object?>? _attemptThreeWayMerge({

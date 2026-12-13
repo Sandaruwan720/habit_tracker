@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:habit_tracker/core/database/database_helper.dart';
 import 'package:habit_tracker/core/database/sync_manager.dart';
 import 'package:habit_tracker/core/providers/habits_provider.dart';
+import 'package:habit_tracker/core/providers/preferences_provider.dart';
 import 'package:habit_tracker/core/providers/tasks_provider.dart';
+import 'package:habit_tracker/features/settings/presentation/screens/data_privacy_support_screens.dart';
 import 'package:habit_tracker/features/habits/domain/entities/habit_entity.dart';
 import 'package:habit_tracker/features/habits/domain/repositories/habits_repository.dart';
 import 'package:habit_tracker/features/tasks/domain/entities/task_entity.dart';
@@ -588,5 +591,74 @@ void main() {
     await tester.tap(find.text('Retry sync'));
     await tester.pump();
     expect(retryTapped, 1);
+  });
+
+  testWidgets('DataManagementScreen renders real Data Health diagnostics controls',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(500, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    var dbVerified = 0;
+    var supaChecked = 0;
+    final syncNotifier = ValueNotifier(
+      const SyncUiState(
+        health: SyncHealth.synced,
+        kind: SyncStatusKind.pending,
+        pendingCount: 2,
+      ),
+    );
+    addTearDown(syncNotifier.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<PreferencesProvider>(
+        create: (_) => PreferencesProvider(),
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: DataManagementScreen(
+            syncListenable: syncNotifier,
+            onVerifyLocalDb: () async {
+              dbVerified++;
+              return DatabaseVerificationResult(
+                isHealthy: true,
+                isInitialized: true,
+                isPersistent: true,
+                backend: 'SQLite FFI (Automated Test)',
+                databasePath: 'habit_flow.db',
+                integrityResult: 'ok',
+                checkedAt: DateTime.now().toUtc(),
+              );
+            },
+            onCheckSupabase: () async {
+              supaChecked++;
+              return SupabaseHealthResult(
+                isConnected: true,
+                isAuthenticated: true,
+                habitsReachable: true,
+                preferencesReachable: true,
+                statusMessage: 'Connected (12 ms)',
+                checkedAt: DateTime.now().toUtc(),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Verify Local Database'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Verify Local Database'));
+    await tester.pumpAndSettle();
+    expect(dbVerified, greaterThanOrEqualTo(1));
+
+    await tester.ensureVisible(find.text('Check Supabase Connection'));
+    await tester.tap(find.text('Check Supabase Connection'));
+    await tester.pumpAndSettle();
+    expect(supaChecked, 1);
+    expect(find.textContaining('Connected (12 ms)'), findsOneWidget);
   });
 }

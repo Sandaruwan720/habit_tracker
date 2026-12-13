@@ -6,6 +6,7 @@ import 'package:habit_tracker/core/database/database_helper.dart';
 import 'package:habit_tracker/core/database/sync_manager.dart';
 import 'package:habit_tracker/core/network/connectivity_service.dart';
 import 'package:habit_tracker/core/providers/habits_provider.dart';
+import 'package:habit_tracker/core/providers/preferences_provider.dart';
 import 'package:habit_tracker/core/providers/tasks_provider.dart';
 import 'package:habit_tracker/core/sync/retry_handler.dart';
 import 'package:habit_tracker/core/sync/sync_outbox_item.dart';
@@ -273,14 +274,14 @@ void main() {
         local: habitsLocal,
         remote: habitsRemote,
       ),
-      onSync: () => syncManager.syncNow(),
+      onSync: () => syncManager.syncNow(manual: false),
       userIdProvider: () => currentUser!,
       remoteSyncStream: syncManager.onRemoteChangesApplied,
     );
 
     final tasksProvider = TasksProvider(
       repository: TasksRepositoryImpl(local: tasksLocal),
-      onSync: () => syncManager.syncNow(),
+      onSync: () => syncManager.syncNow(manual: false),
       userIdProvider: () => currentUser!,
       remoteSyncStream: syncManager.onRemoteChangesApplied,
     );
@@ -750,6 +751,114 @@ void main() {
 
       h.syncManager.dispose();
       h.connectivity.dispose();
+    });
+
+    test(
+        '21. Recovers persisted RLS (42501) and missing-table (PGRST205) failures on restart without losing local data',
+        () async {
+      final tempDir = await Directory.systemTemp.createTemp('habit_recover_');
+      final dbPath = path.join(tempDir.path, 'recover_failed.db');
+      addTearDown(() async {
+        await DatabaseHelper.close();
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      await DatabaseHelper.openForTesting(
+        factory: databaseFactoryFfi,
+        dbPath: dbPath,
+      );
+      final h1 = buildHarness(initialOnline: true);
+      h1.cloud.nextHabitError = const PostgrestException(
+        message: 'new row violates row-level security policy for table "habits"',
+        code: '42501',
+      );
+      await h1.habitsProvider.addHabit(name: 'Persisted Habit');
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect((await h1.outbox.getCounts('user-a')).failed, 1);
+      expect(h1.cloud.habits, isEmpty);
+      h1.syncManager.dispose();
+      h1.connectivity.dispose();
+
+      // Reopen app after server fix runs -> automatically recovers failed item once
+      await DatabaseHelper.reopenWithFactory(databaseFactoryFfi, dbPath);
+      final h2 = buildHarness(initialOnline: true, sharedCloud: h1.cloud);
+      await h2.syncManager.syncNow(manual: false);
+      expect((await h2.outbox.getCounts('user-a')).failed, 0);
+      expect((await h2.outbox.getCounts('user-a')).totalUnsynced, 0);
+      expect(h2.cloud.habits.values.single.name, 'Persisted Habit');
+    });
+
+    test(
+        '22. Phase A Local Persistence: saves habits/tasks/preferences across restart with sync disabled, verifies DB integrity & reports local errors accurately',
+        () async {
+      final tempDir = await Directory.systemTemp.createTemp('habit_local_p_');
+      final dbPath = path.join(tempDir.path, 'local_persist.db');
+      addTearDown(() async {
+        await DatabaseHelper.close();
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      await DatabaseHelper.openForTesting(
+        factory: databaseFactoryFfi,
+        dbPath: dbPath,
+      );
+      final h1 = buildHarness(initialOnline: true);
+      h1.syncManager.autoSyncEnabled = false;
+
+      final prefs1 = PreferencesProvider(
+        userIdProvider: () => 'user-a',
+        onLocalSaveStart: h1.syncManager.recordLocalSaveStart,
+        onLocalSaveSuccess: h1.syncManager.recordLocalSaveSuccess,
+        onLocalSaveError: h1.syncManager.recordLocalSaveFailure,
+      );
+      await prefs1.loadPreferences();
+      await prefs1.updatePreferences((p) => p.copyWith(wifiOnlySync: true));
+
+      await h1.habitsProvider.addHabit(name: 'Offline Journal');
+      await h1.habitsProvider.toggleTodayCompletion(h1.habitsProvider.habits.single.id);
+      await h1.tasksProvider.addTask(title: 'Backup Check');
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      // Zero cloud uploads when autoSyncEnabled == false
+      expect(h1.cloud.habits, isEmpty);
+      expect(h1.cloud.tasks, isEmpty);
+
+      final verification = await DatabaseHelper.verifyDatabase();
+      expect(verification.isHealthy, isTrue);
+      expect(verification.isInitialized, isTrue);
+
+      final stats = await DatabaseHelper.getLocalStorageStats('user-a');
+      expect(stats.habitsCount, 1);
+      expect(stats.logsCount, 1);
+      expect(stats.tasksCount, 1);
+      expect(stats.preferencesCount, 1);
+      expect(stats.pendingOutboxCount, 4);
+
+      h1.syncManager.recordLocalSaveFailure(StateError('Disk full'));
+      expect(
+        h1.syncManager.state.value.resolvedKind,
+        SyncStatusKind.localSaveFailed,
+      );
+      h1.syncManager.dispose();
+      h1.connectivity.dispose();
+
+      // Reopen DB (simulates browser refresh / restart) -> data & prefs preserved
+      await DatabaseHelper.reopenWithFactory(databaseFactoryFfi, dbPath);
+      final h2 = buildHarness(initialOnline: true, sharedCloud: h1.cloud);
+      h2.syncManager.autoSyncEnabled = false;
+      await h2.habitsProvider.loadHabits();
+      await h2.tasksProvider.loadTasks();
+      final prefs2 = PreferencesProvider(userIdProvider: () => 'user-a');
+      await prefs2.loadPreferences();
+
+      expect(h2.habitsProvider.habits.single.name, 'Offline Journal');
+      expect(h2.habitsProvider.isCompletedToday(h2.habitsProvider.habits.single.id), isTrue);
+      expect(h2.tasksProvider.tasks.single.title, 'Backup Check');
+      expect(prefs2.preferences.wifiOnlySync, isTrue);
     });
   });
 }

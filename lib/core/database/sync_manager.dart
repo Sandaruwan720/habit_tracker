@@ -20,6 +20,7 @@ import '../../features/tasks/data/datasources/tasks_local_datasource.dart';
 import '../../features/tasks/data/datasources/tasks_remote_datasource.dart';
 import '../../features/tasks/data/models/task_model.dart';
 import '../config/app_config.dart';
+import '../database/database_helper.dart';
 import '../network/connectivity_service.dart';
 import '../sync/conflict_resolution_service.dart';
 import '../sync/retry_handler.dart';
@@ -29,6 +30,7 @@ import '../sync/sync_outbox_repository.dart';
 enum SyncHealth { synced, syncing, offline, error }
 
 enum SyncStatusKind {
+  saving,
   allSavedLocally,
   offline,
   pending,
@@ -37,6 +39,28 @@ enum SyncStatusKind {
   failed,
   authRequired,
   localSaveFailed,
+}
+
+class SupabaseHealthResult {
+  const SupabaseHealthResult({
+    required this.isConnected,
+    required this.isAuthenticated,
+    required this.habitsReachable,
+    required this.preferencesReachable,
+    required this.statusMessage,
+    required this.checkedAt,
+    this.userId,
+    this.latencyMs,
+  });
+
+  final bool isConnected;
+  final bool isAuthenticated;
+  final bool habitsReachable;
+  final bool preferencesReachable;
+  final String statusMessage;
+  final DateTime checkedAt;
+  final String? userId;
+  final int? latencyMs;
 }
 
 class SyncUiState {
@@ -154,6 +178,7 @@ class SyncManager with WidgetsBindingObserver {
   bool _syncRequestedForceRetry = false;
   bool _syncRequestedManual = false;
   Completer<void>? _activeSyncCompleter;
+  final Set<String> _startupFailedRecoveredUsers = {};
   bool _disposed = false;
   bool _lifecycleAttached = false;
 
@@ -374,10 +399,27 @@ class SyncManager with WidgetsBindingObserver {
     }
   }
 
+  /// Marks an in-progress local database transaction before commit/flush completes.
+  void recordLocalSaveStart() {
+    if (_disposed || _isSyncing) return;
+    final current = state.value;
+    state.value = SyncUiState(
+      health: current.health,
+      kind: SyncStatusKind.saving,
+      lastSyncedAt: current.lastSyncedAt,
+      errorMessage: current.errorMessage,
+      pendingCount: current.pendingCount,
+      failedCount: current.failedCount,
+      conflictCount: current.conflictCount,
+      wifiOnlyPaused: current.wifiOnlyPaused,
+    );
+  }
+
   /// Marks a successful local SQLite write immediately so the UI shows
   /// local save status rather than stale cloud-synced status until confirmed.
   Future<void> recordLocalSaveSuccess() async {
     if (_disposed) return;
+    DatabaseHelper.recordLocalSaveTimestamp();
     final counts = await _safeCountsForCurrentUser();
     if (_disposed || _isSyncing) return;
     final online = await connectivity.isConnected();
@@ -583,6 +625,9 @@ class SyncManager with WidgetsBindingObserver {
 
       await outbox.recoverInterruptedSyncing(userId);
       await outbox.releaseAuthRequired(userId);
+      if (_startupFailedRecoveredUsers.add(userId)) {
+        await outbox.recoverRetryableFailedOnStartup(userId);
+      }
       if (forceRetryFailed) {
         await outbox.retryFailedAndDeferred(userId);
       }
@@ -1030,6 +1075,103 @@ class SyncManager with WidgetsBindingObserver {
     }
 
     return changed;
+  }
+
+  /// Performs a non-destructive live probe against Supabase PostgreSQL/REST
+  /// to confirm connectivity, authentication, `habits`, and `user_preferences`.
+  Future<SupabaseHealthResult> checkSupabaseConnection() async {
+    final checkedAt = DateTime.now().toUtc();
+    final userId = _currentUserId();
+    if (userId == null) {
+      return SupabaseHealthResult(
+        isConnected: false,
+        isAuthenticated: false,
+        habitsReachable: false,
+        preferencesReachable: false,
+        statusMessage: 'Not signed in — Supabase requires an authenticated session.',
+        checkedAt: checkedAt,
+      );
+    }
+
+    final sw = Stopwatch()..start();
+    bool habitsOk = false;
+    bool prefsOk = false;
+    String? errMsg;
+
+    try {
+      await remote.getHabitsSince(
+        DateTime.now().toUtc().toIso8601String(),
+        userId: userId,
+        pageSize: 1,
+      );
+      habitsOk = true;
+    } catch (e) {
+      errMsg = retryHandler.classify(e).userMessage;
+    }
+
+    try {
+      await preferencesRemote.fetchPreferences(userId);
+      prefsOk = true;
+    } catch (e) {
+      errMsg ??= retryHandler.classify(e).userMessage;
+    }
+
+    sw.stop();
+    final connected = habitsOk && prefsOk;
+    return SupabaseHealthResult(
+      isConnected: connected,
+      isAuthenticated: true,
+      userId: userId,
+      habitsReachable: habitsOk,
+      preferencesReachable: prefsOk,
+      latencyMs: sw.elapsedMilliseconds,
+      statusMessage: connected
+          ? 'Connected to Supabase (${sw.elapsedMilliseconds} ms)'
+          : (errMsg ?? 'Supabase check failed'),
+      checkedAt: checkedAt,
+    );
+  }
+
+  /// Generates a sanitized, token-free diagnostic summary for troubleshooting.
+  Future<String> buildSanitizedDiagnosticsReport() async {
+    final uid = _currentUserId();
+    final dbCheck = await DatabaseHelper.verifyDatabase();
+    final stats =
+        uid != null ? await DatabaseHelper.getLocalStorageStats(uid) : null;
+    final supa = await checkSupabaseConnection();
+    final s = state.value;
+
+    final buf = StringBuffer()
+      ..writeln('HabitFlow Diagnostics (${DateTime.now().toUtc().toIso8601String()})')
+      ..writeln('Project URL: ${AppConfig.supabaseUrl}')
+      ..writeln('Local DB Initialized: ${dbCheck.isInitialized}')
+      ..writeln('Local DB Backend: ${dbCheck.backend}')
+      ..writeln('Local DB Persistent: ${dbCheck.isPersistent}')
+      ..writeln('Local DB Integrity: ${dbCheck.integrityResult}')
+      ..writeln('Authenticated User: ${uid ?? 'none'}')
+      ..writeln('Supabase Reachable: ${supa.isConnected} (${supa.statusMessage})')
+      ..writeln('Habits Table OK: ${supa.habitsReachable}')
+      ..writeln('User Preferences Table OK: ${supa.preferencesReachable}')
+      ..writeln('Sync Status: ${s.resolvedKind.name}')
+      ..writeln('Pending Ops: ${s.pendingCount}')
+      ..writeln('Failed Ops: ${s.failedCount}')
+      ..writeln('Last Local Save: ${DatabaseHelper.lastLocalSaveAt?.toUtc().toIso8601String() ?? 'none'}')
+      ..writeln('Last Cloud Sync: ${s.lastSyncedAt?.toUtc().toIso8601String() ?? 'never'}');
+
+    if (stats != null) {
+      buf
+        ..writeln(
+          'Records: habits=${stats.habitsCount}, logs=${stats.logsCount}, tasks=${stats.tasksCount}, profiles=${stats.profilesCount}, prefs=${stats.preferencesCount}',
+        )
+        ..writeln(
+          'Next Retry: ${stats.nextScheduledRetryAt?.toUtc().toIso8601String() ?? 'none'}',
+        );
+    }
+    final err = s.localErrorMessage ?? s.errorMessage ?? stats?.lastOutboxError;
+    if (err != null && err.isNotEmpty) {
+      buf.writeln('Last Error: $err');
+    }
+    return buf.toString();
   }
 
   Future<void> syncNow({bool forceRetryFailed = false, bool manual = true}) =>

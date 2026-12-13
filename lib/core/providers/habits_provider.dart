@@ -16,6 +16,7 @@ class HabitsProvider extends ChangeNotifier {
   HabitsProvider({
     HabitsRepository? repository,
     this._onSync,
+    this._onLocalSaveStart,
     this._onLocalSaveSuccess,
     this._onLocalSaveError,
     this._userIdProvider,
@@ -38,6 +39,7 @@ class HabitsProvider extends ChangeNotifier {
 
   final HabitsRepository _repo;
   final Future<void> Function()? _onSync;
+  final VoidCallback? _onLocalSaveStart;
   final Future<void> Function()? _onLocalSaveSuccess;
   final void Function(Object error)? _onLocalSaveError;
   final String Function()? _userIdProvider;
@@ -176,6 +178,7 @@ class HabitsProvider extends ChangeNotifier {
       updatedAt: now,
     );
     try {
+      _onLocalSaveStart?.call();
       final created = await _repo.createHabit(entity);
       _habits = [..._habits, created];
       notifyListeners();
@@ -191,6 +194,7 @@ class HabitsProvider extends ChangeNotifier {
 
   Future<void> updateHabit(HabitEntity habit) async {
     try {
+      _onLocalSaveStart?.call();
       final updated = await _repo.updateHabit(habit);
       _habits = _habits.map((h) => h.id == updated.id ? updated : h).toList();
       notifyListeners();
@@ -206,6 +210,7 @@ class HabitsProvider extends ChangeNotifier {
 
   Future<void> deleteHabit(String habitId) async {
     try {
+      _onLocalSaveStart?.call();
       await _repo.deleteHabit(habitId);
       _habits = _habits.where((h) => h.id != habitId).toList();
       _todayLogs.remove(habitId);
@@ -224,6 +229,7 @@ class HabitsProvider extends ChangeNotifier {
   Future<void> toggleTodayCompletion(String habitId) async {
     final userId = _userId;
     try {
+      _onLocalSaveStart?.call();
       if (isCompletedToday(habitId)) {
         // Undo — soft-delete the most recent log
         final logs = _todayLogs[habitId]!;
