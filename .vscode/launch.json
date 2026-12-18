@@ -1,21 +1,27 @@
 {
-    "version": "0.2.0",
-    "configurations": [
-        {
-            "name": "Habit Tracker (Brave)",
-            "type": "dart",
-            "request": "launch",
-            "program": "lib/main.dart",
-            "deviceId": "chrome",
-            "toolArgs": ["--web-port=8080"]
-        },
-        {
-            "name": "Habit Tracker (Edge Admin Test)",
-            "type": "dart",
-            "request": "launch",
-            "program": "lib/main.dart",
-            "deviceId": "edge",
-            "toolArgs": ["--web-port=8080", "--dart-define-from-file=dev-login.local.json"]
-        }
-    ]
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "HabitFlow (No env file — Foundation Mode)",
+      "request": "launch",
+      "type": "dart"
+    },
+    {
+      "name": "HabitFlow (Development — .env.development)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--dart-define-from-file=.env.development"
+      ]
+    },
+    {
+      "name": "HabitFlow (Production — .env.production)",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "release",
+      "toolArgs": [
+        "--dart-define-from-file=.env.production"
+      ]
+    }
+  ]
 }

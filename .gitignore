@@ -33,9 +33,6 @@ migrate_working_dir/
 /build/
 /coverage/
 
-# Local credentials for the debug login shortcut
-/dev-login.local.json
-
 # Symbolication related
 app.*.symbols
 
@@ -46,3 +43,17 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Widget Preview related
+.widget_preview/
+
+# Environment and local configuration secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+*.local.json
+dev-login.local.json
+
+# Supabase local CLI transient files
+supabase/.temp/
+supabase/.branches/

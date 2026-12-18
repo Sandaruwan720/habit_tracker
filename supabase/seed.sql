@@ -1,0 +1,3 @@
+-- HabitFlow development seed script.
+-- Intentionally empty in Phase 0; demo/test fixtures for local development
+-- will be added cleanly alongside Phase 1/4 migrations.

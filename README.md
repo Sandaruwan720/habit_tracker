@@ -1,25 +1,47 @@
-# habit-tracker
-A modern Flutter habit tracker and productivity app with habit grids, streaks, statistics, reminders, calendar, and cross-platform support
+# HabitFlow
 
-## Development login
+An offline-first, cross-platform habit tracking application built with **Flutter**, **Dart**, **Riverpod**, **GoRouter**, **Drift (SQLite)**, and **Supabase (PostgreSQL)** targeting **Android**, **iOS**, and **Windows Desktop**.
 
-Create `dev-login.local.json` in the project root with the email and password
-of an existing, confirmed test account in the configured Supabase project.
-Git ignores this file.
+See [`HabitFlow_Flutter_Full_Project_Specification_v2.md`](HabitFlow_Flutter_Full_Project_Specification_v2.md) for the complete architecture, database design, and roadmap.
 
-```json
-{
-  "HABITFLOW_DEV_EMAIL": "test-account@example.com",
-  "HABITFLOW_DEV_PASSWORD": "your-test-account-password"
-}
-```
+## Technology Stack
 
-In VS Code, select **Habit Tracker (Edge Admin Test)** and press F5, or run:
+- **Framework / Language:** Flutter 3.50.1 / Dart 3.14.0
+- **State Management:** Riverpod (`flutter_riverpod`)
+- **Navigation:** GoRouter (`go_router`)
+- **Local Persistence (Phase 2):** Drift + SQLite with durable outbox
+- **Cloud Backend (Phase 1 / 4):** Supabase Auth, PostgreSQL (RLS), Storage
+- **Target Platforms:** Android, iOS, Windows Desktop
+
+## Environment Configuration
+
+HabitFlow uses compile-time environment defines via `--dart-define-from-file` so real configuration values stay out of Dart source code and Git history:
+
+1. Copy `.env.example` to `.env.development`:
+   ```powershell
+   Copy-Item .env.example .env.development
+   ```
+2. Fill in your public Supabase values in `.env.development`:
+   - `SUPABASE_URL`
+   - `SUPABASE_PUBLISHABLE_KEY`
+3. Run the app:
+   ```powershell
+   flutter run -d windows --dart-define-from-file=.env.development
+   ```
+
+If `.env.development` is not set up yet during Phase 0, you can run directly without it to inspect the Phase 0 foundation shell:
 
 ```powershell
-flutter run -d edge --dart-define-from-file=dev-login.local.json
+flutter run -d windows
 ```
 
-Select **Admin Test Login** on the sign-in page. The shortcut uses the
-test account's existing Supabase permissions. Build defines are included in
-the debug output, so use a disposable test account and keep that build local.
+> **Security note:** Never place `service_role` keys, `sb_secret_*` keys, or database passwords in `.env.development`, `.env.production`, or Flutter source files.
+
+## Verification Commands
+
+```powershell
+dart format --output=none --set-exit-if-changed .
+flutter analyze
+flutter test
+flutter build windows --debug
+```
