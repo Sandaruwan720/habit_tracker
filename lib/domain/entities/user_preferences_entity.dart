@@ -39,7 +39,9 @@ class UserPreferencesEntity {
     String? timeFormat,
     bool? notificationsEnabled,
     String? quietHoursJson,
+    bool clearQuietHoursJson = false,
     String? dailyReviewTime,
+    bool clearDailyReviewTime = false,
     bool? gamificationEnabled,
     int? version,
     DateTime? updatedAt,
@@ -52,8 +54,12 @@ class UserPreferencesEntity {
       dateFormat: dateFormat ?? this.dateFormat,
       timeFormat: timeFormat ?? this.timeFormat,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
-      quietHoursJson: quietHoursJson ?? this.quietHoursJson,
-      dailyReviewTime: dailyReviewTime ?? this.dailyReviewTime,
+      quietHoursJson: clearQuietHoursJson
+          ? null
+          : (quietHoursJson ?? this.quietHoursJson),
+      dailyReviewTime: clearDailyReviewTime
+          ? null
+          : (dailyReviewTime ?? this.dailyReviewTime),
       gamificationEnabled: gamificationEnabled ?? this.gamificationEnabled,
       version: version ?? this.version,
       createdAt: createdAt,

@@ -30,6 +30,20 @@ class DriftGoalRepository implements GoalLocalRepository {
   }
 
   @override
+  Stream<Map<String, List<String>>> watchAllGoalHabitLinks(String userId) {
+    return (_db.select(_db.goalHabits)
+          ..where((t) => t.userId.equals(userId) & t.deletedAt.isNull()))
+        .watch()
+        .map((rows) {
+          final grouped = <String, List<String>>{};
+          for (final row in rows) {
+            grouped.putIfAbsent(row.goalId, () => []).add(row.habitId);
+          }
+          return grouped;
+        });
+  }
+
+  @override
   Future<GoalEntity> createGoal({
     required String userId,
     required String title,
@@ -182,6 +196,19 @@ class DriftGoalRepository implements GoalLocalRepository {
             userMessage: 'Goal and habit must both belong to your account.',
             debugCode: 'GOAL_HABIT_LINK_INVALID',
           );
+        }
+
+        final existing =
+            await (_db.select(_db.goalHabits)..where(
+                  (t) =>
+                      t.userId.equals(userId) &
+                      t.goalId.equals(goalId) &
+                      t.habitId.equals(habitId) &
+                      t.deletedAt.isNull(),
+                ))
+                .getSingleOrNull();
+        if (existing != null) {
+          return;
         }
 
         final linkId = _uuid.v4();

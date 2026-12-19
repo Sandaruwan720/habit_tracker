@@ -1,12 +1,14 @@
 import 'package:habitflow/data/local/database/app_database.dart';
 import 'package:habitflow/data/local/database/daos/account_dao.dart';
 import 'package:habitflow/data/local/database/daos/outbox_dao.dart';
+import 'package:habitflow/domain/entities/achievement_entity.dart';
 import 'package:habitflow/domain/entities/goal_entity.dart';
 import 'package:habitflow/domain/entities/habit_category.dart';
 import 'package:habitflow/domain/entities/habit_entity.dart';
 import 'package:habitflow/domain/entities/habit_log_entity.dart';
 import 'package:habitflow/domain/entities/habit_routine.dart';
 import 'package:habitflow/domain/entities/habit_schedule.dart';
+import 'package:habitflow/domain/entities/reminder_entity.dart';
 import 'package:habitflow/domain/entities/user_preferences_entity.dart';
 import 'package:habitflow/domain/enums/habit_enums.dart';
 
@@ -150,6 +152,8 @@ abstract interface class GoalLocalRepository {
 
   Stream<List<String>> watchLinkedHabitIds(String userId, String goalId);
 
+  Stream<Map<String, List<String>>> watchAllGoalHabitLinks(String userId);
+
   Future<GoalEntity> createGoal({
     required String userId,
     required String title,
@@ -175,6 +179,50 @@ abstract interface class GoalLocalRepository {
     required String userId,
     required String goalId,
     required String habitId,
+  });
+}
+
+/// Contract for per-habit reminders stored in Drift SQLite with atomic outbox queueing.
+abstract interface class ReminderLocalRepository {
+  Stream<List<ReminderEntity>> watchReminders(String userId);
+
+  Stream<List<ReminderEntity>> watchRemindersForHabit(
+    String userId,
+    String habitId,
+  );
+
+  Future<ReminderEntity> createReminder({
+    required String userId,
+    required String habitId,
+    required String reminderTime,
+    required String timezone,
+    List<int> daysOfWeek = const [],
+    bool enabled = true,
+  });
+
+  Future<ReminderEntity> updateReminder(ReminderEntity reminder);
+
+  Future<void> softDeleteReminder({
+    required String userId,
+    required String reminderId,
+  });
+}
+
+/// Contract for opt-in earned achievements and custom rewards backed by Drift SQLite.
+abstract interface class AchievementLocalRepository {
+  Stream<List<AchievementEntity>> watchAchievements(String userId);
+
+  Future<AchievementEntity?> awardAchievementIfMissing({
+    required String userId,
+    required String achievementKey,
+    Map<String, dynamic> metadata = const {},
+  });
+
+  Future<AchievementEntity> saveAchievementRecord({
+    required String userId,
+    required String achievementKey,
+    DateTime? earnedAt,
+    Map<String, dynamic> metadata = const {},
   });
 }
 

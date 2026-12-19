@@ -2,15 +2,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habitflow/data/local/database/app_database.dart';
 import 'package:habitflow/data/local/database/daos/account_dao.dart';
 import 'package:habitflow/data/local/database/daos/outbox_dao.dart';
+import 'package:habitflow/data/repositories/drift_achievement_repository.dart';
 import 'package:habitflow/data/repositories/drift_goal_repository.dart';
 import 'package:habitflow/data/repositories/drift_habit_repository.dart';
 import 'package:habitflow/data/repositories/drift_organization_repository.dart';
 import 'package:habitflow/data/repositories/drift_preferences_and_outbox_repository.dart';
+import 'package:habitflow/data/repositories/drift_reminder_repository.dart';
+import 'package:habitflow/domain/entities/achievement_entity.dart';
 import 'package:habitflow/domain/entities/goal_entity.dart';
 import 'package:habitflow/domain/entities/habit_category.dart';
 import 'package:habitflow/domain/entities/habit_entity.dart';
 import 'package:habitflow/domain/entities/habit_log_entity.dart';
 import 'package:habitflow/domain/entities/habit_routine.dart';
+import 'package:habitflow/domain/entities/reminder_entity.dart';
 import 'package:habitflow/domain/entities/user_preferences_entity.dart';
 import 'package:habitflow/domain/repositories/local_repositories.dart';
 import 'package:habitflow/domain/services/local_date_service.dart';
@@ -67,6 +71,18 @@ final routineLocalRepositoryProvider = Provider<RoutineLocalRepository>((ref) {
 final goalLocalRepositoryProvider = Provider<GoalLocalRepository>((ref) {
   return DriftGoalRepository(ref.watch(appDatabaseProvider));
 });
+
+final reminderLocalRepositoryProvider = Provider<ReminderLocalRepository>((
+  ref,
+) {
+  return DriftReminderRepository(ref.watch(appDatabaseProvider));
+});
+
+final achievementLocalRepositoryProvider = Provider<AchievementLocalRepository>(
+  (ref) {
+    return DriftAchievementRepository(ref.watch(appDatabaseProvider));
+  },
+);
 
 final preferencesLocalRepositoryProvider = Provider<PreferencesLocalRepository>(
   (ref) {
@@ -147,6 +163,54 @@ final localGoalsStreamProvider = StreamProvider<List<GoalEntity>>((ref) {
   }
   return ref.watch(goalLocalRepositoryProvider).watchGoals(userId);
 });
+
+/// Reactive map of `goalId -> [linkedHabitIds]` scoped to the active account.
+final localGoalHabitLinksStreamProvider =
+    StreamProvider<Map<String, List<String>>>((ref) {
+      final userId = ref.watch(activeUserIdProvider);
+      if (userId == null) {
+        return Stream.value(const {});
+      }
+      return ref
+          .watch(goalLocalRepositoryProvider)
+          .watchAllGoalHabitLinks(userId);
+    });
+
+/// Reactive reminders stream strictly isolated to the signed-in account.
+final localRemindersStreamProvider = StreamProvider<List<ReminderEntity>>((
+  ref,
+) {
+  final userId = ref.watch(activeUserIdProvider);
+  if (userId == null) {
+    return Stream.value(const []);
+  }
+  return ref.watch(reminderLocalRepositoryProvider).watchReminders(userId);
+});
+
+/// Reactive reminders stream filtered to a specific habit.
+final habitRemindersStreamProvider =
+    StreamProvider.family<List<ReminderEntity>, String>((ref, habitId) {
+      final userId = ref.watch(activeUserIdProvider);
+      if (userId == null) {
+        return Stream.value(const []);
+      }
+      return ref
+          .watch(reminderLocalRepositoryProvider)
+          .watchRemindersForHabit(userId, habitId);
+    });
+
+/// Reactive achievements & custom rewards stream scoped to the active account.
+final localAchievementsStreamProvider = StreamProvider<List<AchievementEntity>>(
+  (ref) {
+    final userId = ref.watch(activeUserIdProvider);
+    if (userId == null) {
+      return Stream.value(const []);
+    }
+    return ref
+        .watch(achievementLocalRepositoryProvider)
+        .watchAchievements(userId);
+  },
+);
 
 /// Reactive preferences stream strictly isolated to the signed-in account.
 final localPreferencesStreamProvider = StreamProvider<UserPreferencesEntity?>((

@@ -14,12 +14,40 @@ import 'package:habitflow/domain/entities/habit_routine.dart';
 import 'package:habitflow/domain/enums/habit_enums.dart';
 import 'package:habitflow/features/routines/presentation/controllers/routines_controller.dart';
 import 'package:habitflow/features/routines/presentation/widgets/routine_form_dialog.dart';
+import 'package:habitflow/features/routines/presentation/widgets/routine_templates_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Routines management screen supporting creating, editing, deleting, and
 /// reordering Morning/Afternoon/Evening/custom routines and habits (§9.9).
 class RoutinesScreen extends ConsumerWidget {
   const RoutinesScreen({super.key});
+
+  Future<void> _openTemplatesDialog(BuildContext context, WidgetRef ref) async {
+    final choice = await showRoutineTemplatesDialog(context);
+    if (choice == null || choice.selectedHabitSpecIds.isEmpty) {
+      return;
+    }
+    final outcome = await ref
+        .read(routinesControllerProvider.notifier)
+        .applyRoutineTemplate(
+          template: choice.template,
+          selectedHabitSpecIds: choice.selectedHabitSpecIds,
+        );
+    if (!context.mounted) {
+      return;
+    }
+    if (outcome != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Added "${outcome.routine.name}" routine with ${outcome.habitsAddedCount} new habit(s).',
+            ),
+          ),
+        );
+    }
+  }
 
   Future<void> _openRoutineDialog(
     BuildContext context,
@@ -115,10 +143,21 @@ class RoutinesScreen extends ConsumerWidget {
               SectionHeader(
                 title: 'Routines',
                 subtitle: 'Group and reorder habits into Morning, Afternoon, Evening, or custom flows.',
-                trailing: FilledButton.icon(
-                  onPressed: () => _openRoutineDialog(context, ref),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('New Routine'),
+                trailing: Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _openTemplatesDialog(context, ref),
+                      icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                      label: const Text('Starter Templates'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => _openRoutineDialog(context, ref),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('New Routine'),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: AppSpacing.md),

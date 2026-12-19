@@ -4,6 +4,7 @@ import 'package:habitflow/data/local/providers/local_database_providers.dart';
 import 'package:habitflow/domain/entities/habit_entity.dart';
 import 'package:habitflow/domain/entities/habit_routine.dart';
 import 'package:habitflow/domain/enums/habit_enums.dart';
+import 'package:habitflow/domain/services/routine_templates.dart';
 
 /// Controller for managing and reordering routines and habit assignments (§9.9).
 class RoutinesController extends Notifier<AsyncValue<void>> {
@@ -112,6 +113,61 @@ class RoutinesController extends Notifier<AsyncValue<void>> {
     });
     state = result;
     return !result.hasError;
+  }
+
+  /// Creates a new routine from [template] and appends only the selected starter
+  /// habits as new records without ever overwriting existing user habits (§9.9).
+  Future<({HabitRoutine routine, int habitsAddedCount})?> applyRoutineTemplate({
+    required RoutineTemplate template,
+    required Set<String> selectedHabitSpecIds,
+  }) async {
+    state = const AsyncLoading();
+    try {
+      final userId = _requireUser();
+      final existingRoutines =
+          ref.read(localRoutinesStreamProvider).asData?.value ?? const [];
+      final today = ref.read(todayLocalDateProvider);
+
+      final routine = await ref
+          .read(routineLocalRepositoryProvider)
+          .createRoutine(
+            userId: userId,
+            name: template.name,
+            description: template.subtitle,
+            timeOfDay: template.timeOfDay,
+            sortOrder: existingRoutines.length,
+          );
+
+      final habitRepo = ref.read(habitLocalRepositoryProvider);
+      var added = 0;
+      for (final spec in template.habits) {
+        if (!selectedHabitSpecIds.contains(spec.id)) {
+          continue;
+        }
+        await habitRepo.createHabit(
+          userId: userId,
+          name: spec.name,
+          description: spec.description,
+          routineId: routine.id,
+          icon: spec.icon,
+          color: spec.color,
+          habitType: spec.habitType,
+          behaviorDirection: spec.behaviorDirection,
+          schedule: spec.schedule,
+          targetValue: spec.targetValue,
+          unit: spec.unit,
+          dailyLimit: spec.dailyLimit,
+          startDate: today,
+        );
+        added++;
+      }
+
+      state = const AsyncData(null);
+      return (routine: routine, habitsAddedCount: added);
+    } catch (error, stackTrace) {
+      state = AsyncError(error, stackTrace);
+      return null;
+    }
   }
 
   String? get errorMessage {

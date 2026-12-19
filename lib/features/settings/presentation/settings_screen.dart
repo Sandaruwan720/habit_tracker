@@ -18,6 +18,7 @@ import 'package:habitflow/domain/services/analytics_calculator.dart';
 import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
 import 'package:habitflow/features/profile/presentation/controllers/profile_controller.dart';
 import 'package:habitflow/features/profile/presentation/widgets/user_avatar.dart';
+import 'package:habitflow/features/settings/presentation/widgets/notifications_settings_card.dart';
 import 'package:habitflow/features/settings/presentation/widgets/sync_settings_card.dart';
 import 'package:habitflow/services/export/csv_export_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -516,6 +517,13 @@ class SettingsScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.xl),
               const SectionHeader(
+                title: 'Reminders, Quiet Hours & Rewards',
+                subtitle: 'Timezone-aware local notifications, daily review nudges, quiet hours, and optional gamification preferences.',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              NotificationsSettingsCard(userId: authState.user?.id),
+              const SizedBox(height: AppSpacing.xl),
+              const SectionHeader(
                 title: 'Upcoming Settings Modules',
                 subtitle:
                     'Implemented cleanly as their backing data layers arrive.',
@@ -524,12 +532,6 @@ class SettingsScreen extends ConsumerWidget {
               const AppCard(
                 child: Column(
                   children: [
-                    _PlannedSettingTile(
-                      icon: Icons.notifications_none_rounded,
-                      title: 'Daily Review & Quiet Hours Reminders',
-                      phase: 'Phase 6',
-                    ),
-                    Divider(height: AppSpacing.lg),
                     _PlannedSettingTile(
                       icon: Icons.delete_forever_outlined,
                       title: 'Account Deletion Workflow',

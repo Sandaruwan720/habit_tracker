@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:habitflow/app/router/app_routes.dart';
 import 'package:habitflow/app/shell/adaptive_app_shell.dart';
-import 'package:habitflow/core/widgets/phase_placeholder_screen.dart';
+import 'package:habitflow/features/achievements/presentation/achievements_screen.dart';
 import 'package:habitflow/features/analytics/presentation/analytics_screen.dart';
 import 'package:habitflow/features/authentication/domain/entities/auth_user.dart';
 import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
@@ -13,13 +13,14 @@ import 'package:habitflow/features/authentication/presentation/screens/reset_pas
 import 'package:habitflow/features/authentication/presentation/screens/verify_email_screen.dart';
 import 'package:habitflow/features/calendar/presentation/calendar_screen.dart';
 import 'package:habitflow/features/dashboard/presentation/overview_screen.dart';
+import 'package:habitflow/features/goals/presentation/goals_screen.dart';
 import 'package:habitflow/features/habits/presentation/screens/habit_detail_screen.dart';
 import 'package:habitflow/features/habits/presentation/screens/habit_editor_screen.dart';
 import 'package:habitflow/features/habits/presentation/screens/my_habits_screen.dart';
+import 'package:habitflow/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:habitflow/features/profile/presentation/screens/profile_screen.dart';
 import 'package:habitflow/features/routines/presentation/screens/routines_screen.dart';
 import 'package:habitflow/features/settings/presentation/settings_screen.dart';
-import 'package:material_ui/material_ui.dart';
 
 /// Application router provider configured with GoRouter's indexed stateful shell
 /// across all 8 HabitFlow sections plus session-aware auth/profile/habit routes.
@@ -85,20 +86,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.onboarding,
-        builder: (context, state) => Scaffold(
-          appBar: AppBar(title: const Text('Welcome Setup')),
-          body: const PhasePlaceholderScreen(
-            title: 'Guided Onboarding',
-            phaseBadge: 'Phase 6',
-            description:
-                'Starter habit templates and guided setup arrive in Phase 6.',
-            icon: Icons.explore_outlined,
-            plannedCapabilities: [
-              'Timezone, locale, and theme preferences',
-              'Optional starter habit suggestions',
-            ],
-          ),
-        ),
+        builder: (context, state) => const OnboardingScreen(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
@@ -168,16 +156,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: AppRoutes.goals,
-                builder: (context, state) => const PhasePlaceholderScreen(
-                  title: 'Goals & Milestones',
-                  phaseBadge: 'Phase 6',
-                  description: 'Create long-term goals, link contributing habits, and track milestone progress locally and across devices.',
-                  icon: Icons.flag_outlined,
-                  plannedCapabilities: [
-                    'Target-based goals with start and due dates',
-                    'Habit-to-goal linking and milestone tracking',
-                  ],
-                ),
+                builder: (context, state) => const GoalsScreen(),
               ),
             ],
           ),
@@ -185,16 +164,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: AppRoutes.achievements,
-                builder: (context, state) => const PhasePlaceholderScreen(
-                  title: 'Optional Achievements',
-                  phaseBadge: 'Phase 6',
-                  description: 'Calm, opt-in rewards, milestones, and badges that celebrate consistency without shaming missed days.',
-                  icon: Icons.emoji_events_outlined,
-                  plannedCapabilities: [
-                    'Points, milestones, and badges (off by default, user-toggleable)',
-                    'Zero penalties or point removal on missed days',
-                  ],
-                ),
+                builder: (context, state) => const AchievementsScreen(),
               ),
             ],
           ),

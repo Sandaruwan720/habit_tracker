@@ -1,10 +1,12 @@
 import 'package:habitflow/data/local/database/app_database.dart';
+import 'package:habitflow/domain/entities/achievement_entity.dart';
 import 'package:habitflow/domain/entities/goal_entity.dart';
 import 'package:habitflow/domain/entities/habit_category.dart';
 import 'package:habitflow/domain/entities/habit_entity.dart';
 import 'package:habitflow/domain/entities/habit_log_entity.dart';
 import 'package:habitflow/domain/entities/habit_routine.dart';
 import 'package:habitflow/domain/entities/habit_schedule.dart';
+import 'package:habitflow/domain/entities/reminder_entity.dart';
 import 'package:habitflow/domain/entities/user_preferences_entity.dart';
 import 'package:habitflow/domain/enums/habit_enums.dart';
 import 'package:habitflow/features/profile/domain/entities/user_profile.dart';
@@ -141,6 +143,34 @@ abstract final class DriftMappers {
       createdAt: row.createdAt.toUtc(),
       updatedAt: row.updatedAt.toUtc(),
       deletedAt: row.deletedAt?.toUtc(),
+      syncedAt: row.syncedAt?.toUtc(),
+    );
+  }
+
+  static ReminderEntity toReminder(Reminder row) {
+    return ReminderEntity(
+      id: row.id,
+      userId: row.userId,
+      habitId: row.habitId,
+      reminderTime: row.reminderTime,
+      timezone: row.timezone,
+      daysOfWeek: ReminderEntity.parseDaysOfWeekJson(row.daysOfWeekJson),
+      enabled: row.enabled,
+      version: row.version,
+      createdAt: row.createdAt.toUtc(),
+      updatedAt: row.updatedAt.toUtc(),
+      deletedAt: row.deletedAt?.toUtc(),
+      syncedAt: row.syncedAt?.toUtc(),
+    );
+  }
+
+  static AchievementEntity toAchievement(Achievement row) {
+    return AchievementEntity(
+      id: row.id,
+      userId: row.userId,
+      achievementKey: row.achievementKey,
+      earnedAt: row.earnedAt.toUtc(),
+      metadata: AchievementEntity.parseMetadataJson(row.metadataJson),
       syncedAt: row.syncedAt?.toUtc(),
     );
   }

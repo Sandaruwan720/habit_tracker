@@ -16,6 +16,7 @@ import 'package:habitflow/domain/services/habit_progress_calculator.dart';
 import 'package:habitflow/domain/services/schedule_engine.dart';
 import 'package:habitflow/features/habits/presentation/controllers/habits_controller.dart';
 import 'package:habitflow/features/habits/presentation/widgets/edit_log_dialog.dart';
+import 'package:habitflow/features/reminders/presentation/widgets/habit_reminders_card.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -265,6 +266,8 @@ class HabitDetailScreen extends ConsumerWidget {
                     ],
                   ],
                 ),
+              const SizedBox(height: AppSpacing.xl),
+              HabitRemindersCard(habit: habit),
             ],
           ),
         ),

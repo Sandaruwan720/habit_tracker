@@ -324,6 +324,10 @@ class SyncLocalStore {
             syncedAt: Value(syncedAt),
           ),
         );
+      case 'achievement':
+        await (_db.update(_db.achievements)
+              ..where((t) => t.userId.equals(userId) & t.id.equals(entityId)))
+            .write(AchievementsCompanion(syncedAt: Value(syncedAt)));
     }
   }
 

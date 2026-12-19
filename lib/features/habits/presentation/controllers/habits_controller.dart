@@ -9,6 +9,8 @@ import 'package:habitflow/domain/entities/habit_entity.dart';
 import 'package:habitflow/domain/entities/habit_log_entity.dart';
 import 'package:habitflow/domain/entities/habit_schedule.dart';
 import 'package:habitflow/domain/enums/habit_enums.dart';
+import 'package:habitflow/domain/services/goal_progress_calculator.dart';
+import 'package:habitflow/features/goals/presentation/controllers/goals_controller.dart';
 
 enum HabitStatusFilter { active, archived, all }
 
@@ -266,6 +268,9 @@ class HabitsController extends Notifier<AsyncValue<void>> {
             ),
           );
           state = const AsyncData(null);
+          if (updated.isCompleted && !updated.isSkipped) {
+            await _evaluateGoalMilestonesForHabit(habit.id, updated);
+          }
           return updated;
         }
       }
@@ -281,10 +286,60 @@ class HabitsController extends Notifier<AsyncValue<void>> {
         note: note,
       );
       state = const AsyncData(null);
+      if (created.isCompleted && !created.isSkipped) {
+        await _evaluateGoalMilestonesForHabit(habit.id, created);
+      }
       return created;
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);
       return null;
+    }
+  }
+
+  Future<void> _evaluateGoalMilestonesForHabit(
+    String habitId,
+    HabitLogEntity savedLog,
+  ) async {
+    final goals = ref.read(localGoalsStreamProvider).asData?.value;
+    final links = ref.read(localGoalHabitLinksStreamProvider).asData?.value;
+    if (goals == null || links == null || goals.isEmpty) {
+      return;
+    }
+
+    final habits =
+        ref.read(localAllHabitsStreamProvider).asData?.value ?? const [];
+    final habitsById = {
+      for (final h in habits)
+        if (!h.isDeleted) h.id: h,
+    };
+    final today = ref.read(todayLocalDateProvider);
+    final existingLogs =
+        ref.read(localAllLogsStreamProvider).asData?.value ?? const [];
+    final mergedLogs = [
+      for (final log in existingLogs)
+        if (log.id != savedLog.id) log,
+      savedLog,
+    ];
+
+    final goalsCtrl = ref.read(goalsControllerProvider.notifier);
+    for (final goal in goals) {
+      final linkedIds = links[goal.id] ?? const <String>[];
+      if (!linkedIds.contains(habitId)) {
+        continue;
+      }
+      final linkedHabits = linkedIds
+          .map((id) => habitsById[id])
+          .whereType<HabitEntity>()
+          .toList(growable: false);
+      final summary = GoalProgressCalculator.evaluate(
+        goal: goal,
+        linkedHabits: linkedHabits,
+        allLogs: mergedLogs,
+        todayLocalDate: today,
+      );
+      if (summary.highestMilestone > 0) {
+        await goalsCtrl.checkAndNotifyGoalMilestone(summary);
+      }
     }
   }
 

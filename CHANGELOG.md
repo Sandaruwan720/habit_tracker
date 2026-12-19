@@ -2,6 +2,16 @@
 
 All notable changes to **HabitFlow** will be documented in this file.
 
+## [0.7.0-phase6] — 2026-12-19
+
+### Added
+- `flutter_local_notifications` (`^23.2.0` + `flutter_local_notifications_windows ^4.1.0`) dependency with Android manifest notification permissions/receivers (`POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `ScheduledNotificationReceiver`, `ScheduledNotificationBootReceiver`), Android Gradle core library desugaring (`compileSdk = 37`), contextual iOS permission requests, and Windows WinRT toast configuration (`groupName`, single-shot schedule expansion, transparent OS delivery caveats).
+- Additive Supabase migration `supabase/migrations/202612190002_phase6_achievements_sync_rpc.sql` adding idempotent `'achievement'` upserts to `public.apply_sync_operation`, plus `SyncLocalStore` acknowledgment support.
+- Domain entities (`ReminderEntity`, `AchievementEntity`, `QuietHoursConfig`, updated `UserPreferencesEntity`), `DriftReminderRepository`, `DriftAchievementRepository`, expanded `DriftGoalRepository.watchAllGoalHabitLinks`, and account-scoped Riverpod providers.
+- Pure-Dart engines: `GoalProgressCalculator`, `RoutineTemplates` (Study, Fitness, Reading, Hydration, Mindfulness, Sleep with non-overwriting preview), `GamificationEngine` (opt-in positive-only points/levels/badges/custom rewards), and `ReminderPlanner` + `NotificationService` (timezone scheduling, quiet-hours deferral, completed-today suppression, Daily Review reminder, snooze, milestone notifications).
+- Full UI & controller layers: `GoalsScreen` & `GoalEditorDialog`, `RoutineTemplatesDialog` in `RoutinesScreen`, `HabitRemindersCard` in `HabitDetailScreen`, `NotificationsSettingsCard` in `SettingsScreen`, `AchievementsScreen`, `OnboardingScreen`, and live router integration in `app_router.dart`.
+- Phase 6 unit and widget test suites (`test/unit/goals_templates_reminders_rewards_test.dart`, `test/widget/phase6_goals_templates_reminders_rewards_test.dart`).
+
 ## [0.6.0-phase5] — 2026-12-19
 
 ### Added
