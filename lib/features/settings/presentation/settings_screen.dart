@@ -17,6 +17,7 @@ import 'package:habitflow/data/remote/supabase_client_service.dart';
 import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
 import 'package:habitflow/features/profile/presentation/controllers/profile_controller.dart';
 import 'package:habitflow/features/profile/presentation/widgets/user_avatar.dart';
+import 'package:habitflow/features/settings/presentation/widgets/sync_settings_card.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Phase 1 Settings screen providing account/profile management, Light/Dark/System
@@ -359,6 +360,13 @@ class SettingsScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.xl),
               const SectionHeader(
+                title: 'Two-Way Cloud Sync & Conflicts',
+                subtitle: 'Idempotent Supabase outbox push, paginated incremental pull, and conflict resolution.',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              CloudSyncControlCard(userId: authState.user?.id),
+              const SizedBox(height: AppSpacing.xl),
+              const SectionHeader(
                 title: 'Local SQLite Database & Outbox',
                 subtitle:
                     'Offline-first Drift storage (schema v${AppDatabase.currentSchemaVersion}) scoped strictly to your signed-in account.',
@@ -383,12 +391,6 @@ class SettingsScreen extends ConsumerWidget {
               const AppCard(
                 child: Column(
                   children: [
-                    _PlannedSettingTile(
-                      icon: Icons.sync_outlined,
-                      title: 'Two-Way Cloud Sync & Outbox Inspector',
-                      phase: 'Phase 2 & 4',
-                    ),
-                    Divider(height: AppSpacing.lg),
                     _PlannedSettingTile(
                       icon: Icons.download_outlined,
                       title: 'CSV & JSON Data Export',

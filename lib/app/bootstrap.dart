@@ -8,6 +8,7 @@ import 'package:habitflow/core/theme/theme_mode_provider.dart';
 import 'package:habitflow/data/local/database/app_database.dart';
 import 'package:habitflow/data/local/providers/local_database_providers.dart';
 import 'package:habitflow/data/remote/supabase_client_service.dart';
+import 'package:habitflow/data/sync/sync_scheduler.dart';
 import 'package:habitflow/features/authentication/data/repositories/supabase_auth_repository.dart';
 import 'package:habitflow/features/authentication/domain/repositories/auth_repository.dart';
 import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
@@ -38,12 +39,15 @@ Future<void> bootstrap({
 
   final AuthRepository authRepository;
   final ProfileRepository profileRepository;
+  final sb.SupabaseClient? supabaseClient;
 
   if (supabaseState.isReady) {
     final client = sb.Supabase.instance.client;
+    supabaseClient = client;
     authRepository = SupabaseAuthRepository(client);
     profileRepository = SupabaseProfileRepository(client, profileCache);
   } else {
+    supabaseClient = null;
     authRepository = UnconfiguredAuthRepository(supabaseState.errorMessage);
     profileRepository = UnconfiguredProfileRepository();
   }
@@ -56,6 +60,7 @@ Future<void> bootstrap({
         localProfileCacheProvider.overrideWithValue(profileCache),
         appEnvironmentProvider.overrideWithValue(environment),
         supabaseBootstrapStateProvider.overrideWithValue(supabaseState),
+        supabaseClientProvider.overrideWithValue(supabaseClient),
         authRepositoryProvider.overrideWithValue(authRepository),
         profileRepositoryProvider.overrideWithValue(profileRepository),
       ],

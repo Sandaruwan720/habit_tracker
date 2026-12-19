@@ -119,6 +119,24 @@ class DriftOutboxRepository implements OutboxLocalRepository {
   }
 
   @override
+  Stream<SyncMetadataData?> watchSyncMetadata(String userId) {
+    return _db.outboxDao.watchSyncMetadata(userId);
+  }
+
+  @override
+  Stream<List<ConflictRecord>> watchUnresolvedConflicts(String userId) {
+    return _db.outboxDao.watchUnresolvedConflicts(userId);
+  }
+
+  @override
+  Stream<List<OutboxOperation>> watchRecentOperations(
+    String userId, {
+    int limit = 30,
+  }) {
+    return _db.outboxDao.watchRecentForUser(userId, limit: limit);
+  }
+
+  @override
   Future<int> getPendingCount(String userId) {
     return _db.runSafe(
       () => _db.outboxDao.countUnresolved(userId),

@@ -10,6 +10,7 @@ import 'package:habitflow/core/widgets/configuration_banner.dart';
 import 'package:habitflow/core/widgets/empty_state_view.dart';
 import 'package:habitflow/core/widgets/section_header.dart';
 import 'package:habitflow/core/widgets/status_badge.dart';
+import 'package:habitflow/data/sync/sync_scheduler.dart';
 import 'package:habitflow/domain/services/habit_progress_calculator.dart';
 import 'package:habitflow/domain/services/local_date_service.dart';
 import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
@@ -29,7 +30,11 @@ class OverviewScreen extends ConsumerWidget {
     final environment = ref.watch(appEnvironmentProvider);
     final validation = ref.watch(environmentValidationProvider);
     final syncStatus = ref.watch(foundationSyncStatusProvider);
+    final syncState = ref.watch(syncControllerProvider);
     final authState = ref.watch(currentAuthStateProvider);
+    final canSync =
+        ref.watch(remoteSyncDataSourceProvider) != null &&
+        authState.isAuthenticated;
     final profileState = ref.watch(profileControllerProvider).asData?.value;
     final groupingMode = ref.watch(dashboardGroupingProvider);
     final colors = context.flowColors;
@@ -86,17 +91,27 @@ class OverviewScreen extends ConsumerWidget {
                         children: [
                           StatusBadge(
                             label: syncStatus.label,
-                            icon:
-                                syncStatus.state ==
-                                    FoundationSyncState.pendingLocalChanges
-                                ? Icons.outbox_outlined
-                                : Icons.offline_pin_outlined,
-                            tone:
-                                syncStatus.state ==
-                                    FoundationSyncState.pendingLocalChanges
-                                ? StatusTone.warning
-                                : StatusTone.brand,
+                            icon: _syncBadgeIcon(syncStatus.state),
+                            tone: _syncBadgeTone(syncStatus.state),
                           ),
+                          if (canSync)
+                            IconButton(
+                              tooltip: 'Sync now',
+                              onPressed: syncState.isSyncing
+                                  ? null
+                                  : () => ref
+                                        .read(syncControllerProvider.notifier)
+                                        .syncNow(),
+                              icon: syncState.isSyncing
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.sync_rounded),
+                            ),
                           FilledButton.icon(
                             onPressed: () => context.go(AppRoutes.newHabit),
                             icon: const Icon(Icons.add_rounded, size: 18),
@@ -129,6 +144,50 @@ class OverviewScreen extends ConsumerWidget {
                       environment: environment,
                       validation: validation,
                       onOpenSettings: () => context.go(AppRoutes.settings),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                  ] else if (syncStatus.state ==
+                          FoundationSyncState.conflictDetected ||
+                      syncStatus.state == FoundationSyncState.authExpired) ...[
+                    AppCard(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      backgroundColor: colors.warningSoft.withValues(
+                        alpha: 0.4,
+                      ),
+                      borderColor: colors.warning.withValues(alpha: 0.45),
+                      child: Row(
+                        children: [
+                          Icon(
+                            syncStatus.state ==
+                                    FoundationSyncState.conflictDetected
+                                ? Icons.merge_type_rounded
+                                : Icons.lock_clock_outlined,
+                            color: colors.warning,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              syncStatus.detail,
+                              style: textTheme.bodyMedium,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          OutlinedButton(
+                            onPressed: () => context.go(
+                              syncStatus.state ==
+                                      FoundationSyncState.authExpired
+                                  ? AppRoutes.login
+                                  : AppRoutes.settings,
+                            ),
+                            child: Text(
+                              syncStatus.state ==
+                                      FoundationSyncState.authExpired
+                                  ? 'Sign In'
+                                  : 'Review',
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.lg),
                   ],
@@ -274,6 +333,31 @@ class OverviewScreen extends ConsumerWidget {
         : DateTime.now();
     return DateFormat('EEEE, MMMM d, y').format(date);
   }
+
+  static IconData _syncBadgeIcon(FoundationSyncState state) => switch (state) {
+    FoundationSyncState.syncing => Icons.sync_rounded,
+    FoundationSyncState.synced => Icons.cloud_done_outlined,
+    FoundationSyncState.conflictDetected => Icons.merge_type_rounded,
+    FoundationSyncState.authExpired => Icons.lock_clock_outlined,
+    FoundationSyncState.offlinePending => Icons.cloud_off_outlined,
+    FoundationSyncState.pendingLocalChanges => Icons.outbox_outlined,
+    FoundationSyncState.syncError => Icons.error_outline_rounded,
+    _ => Icons.offline_pin_outlined,
+  };
+
+  static StatusTone _syncBadgeTone(FoundationSyncState state) =>
+      switch (state) {
+        FoundationSyncState.synced => StatusTone.success,
+        FoundationSyncState.syncing => StatusTone.info,
+        FoundationSyncState.conflictDetected ||
+        FoundationSyncState.syncError ||
+        FoundationSyncState.supabaseInitFailed => StatusTone.danger,
+        FoundationSyncState.pendingLocalChanges ||
+        FoundationSyncState.offlinePending ||
+        FoundationSyncState.authExpired ||
+        FoundationSyncState.schemaNotDeployed => StatusTone.warning,
+        _ => StatusTone.brand,
+      };
 }
 
 class _TodaySummaryCard extends StatelessWidget {

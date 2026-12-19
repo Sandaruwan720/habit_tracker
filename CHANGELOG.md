@@ -2,6 +2,16 @@
 
 All notable changes to **HabitFlow** will be documented in this file.
 
+## [0.5.0-phase4] — 2026-12-19
+
+### Added
+- `connectivity_plus` (`^7.3.2`) dependency and lifecycle/connectivity-driven `SyncController` triggering foreground startup, resume, connectivity change hints, periodic checks, and manual syncs.
+- Idempotent Phase 4 Supabase migration (`supabase/migrations/202612190001_phase4_sync_schema_and_rls.sql`) creating `user_preferences`, `categories`, `routines`, `habits`, `habit_logs`, `goals`, `goal_habits`, `reminders`, `achievements`, `sync_operations` ledger, indexes, owner + FK RLS policies, and `apply_sync_operation` RPC.
+- Complete Dart sync subsystem (`lib/data/sync/*` + `SyncLocalStore`): `DatabaseSyncLock`, `SyncRetryPolicy`, `SupabaseRemoteSyncDataSource`, dependency-ordered `PushSyncEngine`, paginated tombstone-aware `PullSyncEngine`, `ConflictResolver`, and `SyncManager`.
+- Extended `OutboxDao`, `OutboxLocalRepository`, and reactive providers (`syncMetadataStreamProvider`, `unresolvedConflictsStreamProvider`, `recentOutboxOperationsProvider`).
+- Live sync badges, conflict/session alerts, **Sync Now**, **Full Reconciliation**, **Retry Failed**, Outbox Inspector, and **Keep Local / Use Cloud / Auto-Merge** conflict UI in `OverviewScreen` and `CloudSyncControlCard`.
+- Phase 4 multi-device, timeout idempotency, conflict resolution, paginated pull, auth expiry, two-user RLS, and sync UI widget tests (`sync_engine_phase4_test.dart`, `sync_status_and_conflict_ui_test.dart`).
+
 ## [0.4.0-phase3] — 2026-12-19
 
 ### Added

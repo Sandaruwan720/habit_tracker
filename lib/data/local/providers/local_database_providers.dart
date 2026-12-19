@@ -168,6 +168,39 @@ final outboxSummaryStreamProvider = StreamProvider<OutboxSummary>((ref) {
   return ref.watch(outboxLocalRepositoryProvider).watchOutboxSummary(userId);
 });
 
+/// Reactive sync cursor, lock, and diagnostic timestamps for the active user.
+final syncMetadataStreamProvider = StreamProvider<SyncMetadataData?>((ref) {
+  final userId = ref.watch(activeUserIdProvider);
+  if (userId == null) {
+    return Stream.value(null);
+  }
+  return ref.watch(outboxLocalRepositoryProvider).watchSyncMetadata(userId);
+});
+
+/// Reactive list of unresolved two-device conflicts for the signed-in user.
+final unresolvedConflictsStreamProvider = StreamProvider<List<ConflictRecord>>((
+  ref,
+) {
+  final userId = ref.watch(activeUserIdProvider);
+  if (userId == null) {
+    return Stream.value(const []);
+  }
+  return ref
+      .watch(outboxLocalRepositoryProvider)
+      .watchUnresolvedConflicts(userId);
+});
+
+/// Reactive recent outbox items for the Settings Sync & Outbox Inspector.
+final recentOutboxOperationsProvider = StreamProvider<List<OutboxOperation>>((
+  ref,
+) {
+  final userId = ref.watch(activeUserIdProvider);
+  if (userId == null) {
+    return Stream.value(const []);
+  }
+  return ref.watch(outboxLocalRepositoryProvider).watchRecentOperations(userId);
+});
+
 /// Storage row counts for the currently signed-in account.
 final accountStorageCountsProvider = FutureProvider<AccountStorageCounts>((
   ref,

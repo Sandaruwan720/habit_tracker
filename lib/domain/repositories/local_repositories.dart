@@ -1,3 +1,4 @@
+import 'package:habitflow/data/local/database/app_database.dart';
 import 'package:habitflow/data/local/database/daos/account_dao.dart';
 import 'package:habitflow/data/local/database/daos/outbox_dao.dart';
 import 'package:habitflow/domain/entities/goal_entity.dart';
@@ -191,6 +192,15 @@ abstract interface class PreferencesLocalRepository {
 /// Contract for inspecting durable outbox state and account-scoped storage.
 abstract interface class OutboxLocalRepository {
   Stream<OutboxSummary> watchOutboxSummary(String userId);
+
+  Stream<SyncMetadataData?> watchSyncMetadata(String userId);
+
+  Stream<List<ConflictRecord>> watchUnresolvedConflicts(String userId);
+
+  Stream<List<OutboxOperation>> watchRecentOperations(
+    String userId, {
+    int limit = 30,
+  });
 
   Future<int> getPendingCount(String userId);
 

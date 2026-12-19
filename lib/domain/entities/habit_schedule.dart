@@ -24,20 +24,24 @@ class HabitSchedule {
       intervalWeeks = null,
       targetPerPeriod = null;
 
+  factory HabitSchedule.fromJson(Map<String, dynamic> json) {
+    return HabitSchedule(
+      type: ScheduleRuleType.fromValue((json['type'] ?? '').toString()),
+      weekdays: _parseIntList(json['weekdays']),
+      intervalDays: (json['interval_days'] as num?)?.toInt(),
+      intervalWeeks: (json['interval_weeks'] as num?)?.toInt(),
+      targetPerPeriod: (json['target_per_period'] as num?)?.toInt(),
+      restWeekdays: _parseIntList(json['rest_weekdays']),
+    );
+  }
+
   factory HabitSchedule.fromJsonString(String raw) {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) {
         return const HabitSchedule.everyDay();
       }
-      return HabitSchedule(
-        type: ScheduleRuleType.fromValue((decoded['type'] ?? '').toString()),
-        weekdays: _parseIntList(decoded['weekdays']),
-        intervalDays: decoded['interval_days'] as int?,
-        intervalWeeks: decoded['interval_weeks'] as int?,
-        targetPerPeriod: decoded['target_per_period'] as int?,
-        restWeekdays: _parseIntList(decoded['rest_weekdays']),
-      );
+      return HabitSchedule.fromJson(decoded);
     } catch (_) {
       return const HabitSchedule.everyDay();
     }
