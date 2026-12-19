@@ -1,8 +1,8 @@
 # HabitFlow — Project Status
 
 **Last updated:** 2026-12-19  
-**Current Phase:** Phase 4 — Supabase Schema and Synchronization (Implemented & Verified)  
-**Next Phase:** Phase 5 — Calendar and Analytics
+**Current Phase:** Phase 5 — Calendar and Analytics (Implemented & Verified)  
+**Next Phase:** Phase 6 — Goals, Reminders, and Achievements
 
 ---
 
@@ -46,8 +46,13 @@
   - Implemented `DatabaseSyncLock`, `SyncRetryPolicy` (exponential backoff with jitter + transient/auth/permanent error classification), `PushSyncEngine`, `PullSyncEngine` (paginated keyset pulls preserving pending local mutations), `ConflictResolver` (auto-converge, safe non-overlapping merge, explicit `conflict_records`), `SyncManager`, and `SyncController` (`connectivity_plus 7.3.2` + app startup/resume/debounce triggers).
   - Wired live sync status indicators, **Sync Now**, **Full Reconciliation**, **Retry Failed**, Outbox Inspector, and **Keep Local / Use Cloud / Auto-Merge** conflict resolution UI into Overview and Settings.
   - Verified with 51 passing tests (including multi-device push/pull, tombstones, timeout deduplication, conflicts, pagination, auth expiry, and two-user isolation) and Windows release build.
-- [ ] **Phase 5 — Calendar and Analytics** *(Next)*
-- [ ] **Phase 6 — Goals, Reminders, and Achievements**
+- [x] **Phase 5 — Calendar and Analytics**
+  - Implemented `AnalyticsCalculator` (`evaluateCalendarRange`, `buildReport`) delivering schedule-aware daily, weekly, monthly, and yearly completion rates, skipped-day exclusion, period-capped frequency evaluation (`timesPerWeek`, `timesPerMonth`), archived-habit exclusion from aggregate rates, future-date protection, period-over-period delta comparisons, per-habit metric averages, Most Consistent / Habits Needing Attention rankings, category breakdown stats, and a 52-week `weekStartsOn`-aligned consistency heatmap.
+  - Built CSV export subsystem (`CsvExportService`, `CsvFileWriter` conditional `dart:io`/stub writer) generating RFC-4180 and spreadsheet-formula-injection-safe Analytics Summary and Check-in Logs CSV exports saved to `HabitFlowExports` with optional `share_plus` sharing and clipboard copy.
+  - Extracted shared `showEditHabitLogDialog` / `computeEditLogValues` into `edit_log_dialog.dart` and built `CalendarScreen` & `CalendarFilterController` with Month grid, responsive Week strip, accessible icon+badge legend and cell markers (never color alone), Category/Habit filtering, and Day Detail historical check-in creation/editing/undo while blocking future check-ins and never marking today/future dates missed.
+  - Built `AnalyticsScreen` & `AnalyticsFilterController` with `fl_chart` `LineChart` (completion trend) and `BarChart` (category breakdown), 52-week consistency heatmap, `7D/30D/90D/1Y` + Category/Habit filters, calculation methodology disclosure, and CSV download/share actions; wired Calendar & Analytics routes in `app_router.dart` and live Data Export actions in `SettingsScreen`.
+  - Added `analytics_and_csv_test.dart` (7 unit tests) and `calendar_and_analytics_test.dart` (desktop + mobile overflow/flow widget tests) verifying all Phase 5 behaviors end-to-end offline.
+- [ ] **Phase 6 — Goals, Reminders, and Achievements** *(Next)*
 - [ ] **Phase 7 — Cross-Platform Polish and Production Readiness**
 
 ---

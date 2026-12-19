@@ -14,16 +14,96 @@ import 'package:habitflow/data/local/database/daos/account_dao.dart';
 import 'package:habitflow/data/local/database/daos/outbox_dao.dart';
 import 'package:habitflow/data/local/providers/local_database_providers.dart';
 import 'package:habitflow/data/remote/supabase_client_service.dart';
+import 'package:habitflow/domain/services/analytics_calculator.dart';
 import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
 import 'package:habitflow/features/profile/presentation/controllers/profile_controller.dart';
 import 'package:habitflow/features/profile/presentation/widgets/user_avatar.dart';
 import 'package:habitflow/features/settings/presentation/widgets/sync_settings_card.dart';
+import 'package:habitflow/services/export/csv_export_service.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Phase 1 Settings screen providing account/profile management, Light/Dark/System
 /// theme switching, and environment/Supabase initialization diagnostics.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
+
+  Future<void> _exportSummaryCsv(BuildContext context, WidgetRef ref) async {
+    try {
+      final habits =
+          ref.read(localAllHabitsStreamProvider).asData?.value ?? const [];
+      final logs =
+          ref.read(localAllLogsStreamProvider).asData?.value ?? const [];
+      final categories =
+          ref.read(localCategoriesStreamProvider).asData?.value ?? const [];
+      final today = ref.read(todayLocalDateProvider);
+      final weekStartsOn = ref.read(userWeekStartsOnProvider);
+
+      final report = AnalyticsCalculator.buildReport(
+        habits: habits.where((h) => !h.isDeleted).toList(growable: false),
+        logs: logs.where((l) => !l.isDeleted).toList(growable: false),
+        categories: categories
+            .where((c) => !c.isDeleted)
+            .toList(growable: false),
+        period: AnalyticsPeriodRange.month30,
+        todayLocalDate: today,
+        weekStartsOn: weekStartsOn,
+      );
+      final result = await ref
+          .read(csvExportServiceProvider)
+          .exportAnalyticsReport(report: report);
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.filePath != null
+                ? 'Exported summary CSV (${result.rowCount} rows) to ${result.filePath}'
+                : 'Exported ${result.filename}',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Summary CSV export failed: $e')));
+    }
+  }
+
+  Future<void> _exportLogsCsv(BuildContext context, WidgetRef ref) async {
+    try {
+      final habits =
+          ref.read(localAllHabitsStreamProvider).asData?.value ?? const [];
+      final logs =
+          ref.read(localAllLogsStreamProvider).asData?.value ?? const [];
+      final today = ref.read(todayLocalDateProvider);
+      final result = await ref
+          .read(csvExportServiceProvider)
+          .exportHabitLogs(habits: habits, logs: logs, todayLocalDate: today);
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.filePath != null
+                ? 'Exported ${result.rowCount} check-in logs to ${result.filePath}'
+                : 'Exported ${result.filename}',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Check-in CSV export failed: $e')));
+    }
+  }
 
   Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
     final pending =
@@ -383,6 +463,59 @@ class SettingsScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.xl),
               const SectionHeader(
+                title: 'Data Export',
+                subtitle: 'Download formula-safe RFC-4180 CSV reports directly from your local SQLite store.',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppCard(
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Export Analytics & Check-in History',
+                          style: context.textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Works completely offline and writes to HabitFlowExports.',
+                          style: context.textTheme.bodySmall?.copyWith(
+                            color: context.flowColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xs,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: () => _exportSummaryCsv(context, ref),
+                          icon: const Icon(Icons.download_outlined, size: 18),
+                          label: const Text('Export Summary CSV'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _exportLogsCsv(context, ref),
+                          icon: const Icon(Icons.table_rows_outlined, size: 18),
+                          label: const Text('Export Logs CSV'),
+                        ),
+                        TextButton(
+                          onPressed: () => context.go(AppRoutes.analytics),
+                          child: const Text('Open Analytics'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              const SectionHeader(
                 title: 'Upcoming Settings Modules',
                 subtitle:
                     'Implemented cleanly as their backing data layers arrive.',
@@ -391,12 +524,6 @@ class SettingsScreen extends ConsumerWidget {
               const AppCard(
                 child: Column(
                   children: [
-                    _PlannedSettingTile(
-                      icon: Icons.download_outlined,
-                      title: 'CSV & JSON Data Export',
-                      phase: 'Phase 5',
-                    ),
-                    Divider(height: AppSpacing.lg),
                     _PlannedSettingTile(
                       icon: Icons.notifications_none_rounded,
                       title: 'Daily Review & Quiet Hours Reminders',

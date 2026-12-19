@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:habitflow/app/router/app_routes.dart';
 import 'package:habitflow/app/shell/adaptive_app_shell.dart';
 import 'package:habitflow/core/widgets/phase_placeholder_screen.dart';
+import 'package:habitflow/features/analytics/presentation/analytics_screen.dart';
 import 'package:habitflow/features/authentication/domain/entities/auth_user.dart';
 import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
 import 'package:habitflow/features/authentication/presentation/screens/forgot_password_screen.dart';
@@ -10,6 +11,7 @@ import 'package:habitflow/features/authentication/presentation/screens/login_scr
 import 'package:habitflow/features/authentication/presentation/screens/register_screen.dart';
 import 'package:habitflow/features/authentication/presentation/screens/reset_password_screen.dart';
 import 'package:habitflow/features/authentication/presentation/screens/verify_email_screen.dart';
+import 'package:habitflow/features/calendar/presentation/calendar_screen.dart';
 import 'package:habitflow/features/dashboard/presentation/overview_screen.dart';
 import 'package:habitflow/features/habits/presentation/screens/habit_detail_screen.dart';
 import 'package:habitflow/features/habits/presentation/screens/habit_editor_screen.dart';
@@ -150,17 +152,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: AppRoutes.calendar,
-                builder: (context, state) => const PhasePlaceholderScreen(
-                  title: 'Calendar & History',
-                  phaseBadge: 'Phase 5',
-                  description: 'Inspect month, week, and day completion history with distinct scheduled, completed, skipped, and missed states.',
-                  icon: Icons.calendar_month_outlined,
-                  plannedCapabilities: [
-                    'Month grid, week strip, and day detail panel',
-                    'Accessible status markers (never color alone)',
-                    'Historical check-in edits without marking future dates missed',
-                  ],
-                ),
+                builder: (context, state) => const CalendarScreen(),
               ),
             ],
           ),
@@ -168,17 +160,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: AppRoutes.analytics,
-                builder: (context, state) => const PhasePlaceholderScreen(
-                  title: 'Analytics & Reports',
-                  phaseBadge: 'Phase 5',
-                  description: 'Weekly, monthly, and yearly reports, streak analytics, activity heatmaps, fl_chart trends, and CSV export.',
-                  icon: Icons.insights_outlined,
-                  plannedCapabilities: [
-                    'Schedule-aware completion percentages and streak calculations',
-                    'Yearly consistency heatmap and category breakdown',
-                    'Downloadable CSV reports and accessible chart summaries',
-                  ],
-                ),
+                builder: (context, state) => const AnalyticsScreen(),
               ),
             ],
           ),

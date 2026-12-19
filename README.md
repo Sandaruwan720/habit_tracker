@@ -11,6 +11,7 @@ See [`HabitFlow_Flutter_Full_Project_Specification_v2.md`](HabitFlow_Flutter_Ful
 - **Navigation:** GoRouter (`go_router`)
 - **Local Persistence (Phase 2):** Drift + SQLite with durable outbox
 - **Cloud Backend (Phase 1 / 4):** Supabase Auth, PostgreSQL (RLS), Storage
+- **Calendar, Analytics & Export (Phase 5):** `fl_chart` trend/category visualizations, 52-week heatmap, RFC-4180 CSV export (`share_plus`)
 - **Target Platforms:** Android, iOS, Windows Desktop
 
 ## Environment Configuration

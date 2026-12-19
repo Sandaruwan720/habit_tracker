@@ -2,6 +2,18 @@
 
 All notable changes to **HabitFlow** will be documented in this file.
 
+## [0.6.0-phase5] — 2026-12-19
+
+### Added
+- `fl_chart` (`^1.3.2`) and `share_plus` (`^13.3.1`) dependencies for charts and native CSV sharing.
+- Pure-Dart `AnalyticsCalculator` (`lib/domain/services/analytics_calculator.dart`) computing calendar day summaries (never marking today/future dates missed), schedule-aware period completion rates, skipped-day denominator exclusions, `timesPerWeek`/`timesPerMonth` caps, archived-habit exclusion from active aggregates, period-over-period trend deltas, category breakdowns, 52-week consistency heatmaps, Most Consistent / Habits Needing Attention insights, and logged-day metric averages.
+- RFC-4180 and formula-injection-safe `CsvExportService` (`lib/services/export/csv_export_service.dart`, `csv_file_writer_io.dart`, `csv_file_writer_stub.dart`) writing Analytics Summary and Check-in History CSVs offline to `HabitFlowExports` with `share_plus` integration.
+- Shared `showEditHabitLogDialog` & `computeEditLogValues` widget (`lib/features/habits/presentation/widgets/edit_log_dialog.dart`) reused across Habit Detail and Calendar historical editing.
+- `CalendarScreen` & `CalendarFilterController` (`lib/features/calendar/`) featuring Month grid, Week strip, Category/Habit filters, Prev/Next/Today navigation, accessible icon+text markers, and Day Detail panel check-in/edit/skip/undo controls.
+- `AnalyticsScreen` & `AnalyticsFilterController` (`lib/features/analytics/`) featuring `fl_chart` `LineChart` & `BarChart`, 52-week heatmap, KPI & timeframe summary cards, Most Consistent & Needing Attention panels, per-habit breakdown table, calculation methodology disclosure, and CSV export/copy actions.
+- Live Calendar & Analytics router wiring (`app_router.dart`) and Settings offline CSV export section (`settings_screen.dart`).
+- Phase 5 unit and widget tests (`test/unit/analytics_and_csv_test.dart`, `test/widget/calendar_and_analytics_test.dart`).
+
 ## [0.5.0-phase4] — 2026-12-19
 
 ### Added

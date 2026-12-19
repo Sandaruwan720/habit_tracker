@@ -15,6 +15,7 @@ import 'package:habitflow/domain/enums/habit_enums.dart';
 import 'package:habitflow/domain/services/habit_progress_calculator.dart';
 import 'package:habitflow/domain/services/schedule_engine.dart';
 import 'package:habitflow/features/habits/presentation/controllers/habits_controller.dart';
+import 'package:habitflow/features/habits/presentation/widgets/edit_log_dialog.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,45 +32,31 @@ class HabitDetailScreen extends ConsumerWidget {
     HabitEntity habit,
     HabitLogEntity log,
   ) async {
-    final result =
-        await showDialog<
-          ({double? value, bool isCompleted, bool isSkipped, String note})
-        >(
-          context: context,
-          builder: (_) => _EditLogDialog(habit: habit, log: log),
-        );
+    final result = await showEditHabitLogDialog(
+      context,
+      habit: habit,
+      localDate: log.localDate,
+      log: log,
+    );
     if (result == null) {
       return;
     }
 
-    final parsedVal = result.value;
-    final isSkipped = result.isSkipped;
-    final nextDurationSec = habit.habitType == HabitType.duration
-        ? ((parsedVal ?? 0) * 60).round()
-        : log.durationSeconds;
-    final nextNumericVal = habit.habitType == HabitType.duration
-        ? null
-        : (parsedVal ?? log.valueNumeric);
-    final nextCompleted = switch (habit.habitType) {
-      HabitType.boolean => result.isCompleted,
-      HabitType.count || HabitType.measurement =>
-        !isSkipped && (nextNumericVal ?? 0) >= (habit.targetValue ?? 1),
-      HabitType.duration =>
-        !isSkipped &&
-            (nextDurationSec ?? 0) >= ((habit.targetValue ?? 1) * 60).round(),
-      HabitType.limit =>
-        !isSkipped && (nextNumericVal ?? 0) <= (habit.dailyLimit ?? 0),
-    };
+    final computed = computeEditLogValues(
+      habit: habit,
+      existingLog: log,
+      result: result,
+    );
 
     await ref
         .read(habitsControllerProvider.notifier)
         .updateLog(
           log.copyWith(
-            valueNumeric: nextNumericVal,
-            durationSeconds: nextDurationSec,
-            isCompleted: nextCompleted,
-            isSkipped: isSkipped,
-            note: result.note,
+            valueNumeric: computed.valueNumeric,
+            durationSeconds: computed.durationSeconds,
+            isCompleted: computed.isCompleted,
+            isSkipped: computed.isSkipped,
+            note: computed.note,
           ),
         );
   }
@@ -333,112 +320,6 @@ class _MetricPillCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _EditLogDialog extends StatefulWidget {
-  const _EditLogDialog({required this.habit, required this.log});
-
-  final HabitEntity habit;
-  final HabitLogEntity log;
-
-  @override
-  State<_EditLogDialog> createState() => _EditLogDialogState();
-}
-
-class _EditLogDialogState extends State<_EditLogDialog> {
-  late final TextEditingController _valueCtrl;
-  late final TextEditingController _noteCtrl;
-  late bool _isCompleted;
-  late bool _isSkipped;
-
-  @override
-  void initState() {
-    super.initState();
-    _valueCtrl = TextEditingController(
-      text: widget.habit.habitType == HabitType.duration
-          ? (((widget.log.durationSeconds ?? 0) / 60).round()).toString()
-          : (widget.log.valueNumeric?.toString() ?? ''),
-    );
-    _noteCtrl = TextEditingController(text: widget.log.note ?? '');
-    _isCompleted = widget.log.isCompleted;
-    _isSkipped = widget.log.isSkipped;
-  }
-
-  @override
-  void dispose() {
-    _valueCtrl.dispose();
-    _noteCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final habit = widget.habit;
-    return AlertDialog(
-      title: Text('Edit Check-in (${widget.log.localDate})'),
-      content: SizedBox(
-        width: 380,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (habit.habitType == HabitType.boolean)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _isCompleted,
-                  onChanged: (v) => setState(() {
-                    _isCompleted = v;
-                    if (v) _isSkipped = false;
-                  }),
-                  title: const Text('Completed'),
-                ),
-              if (habit.habitType != HabitType.boolean)
-                TextField(
-                  controller: _valueCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: habit.habitType == HabitType.duration
-                        ? 'Duration (minutes)'
-                        : 'Value (${habit.unit ?? 'units'})',
-                  ),
-                ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _isSkipped,
-                onChanged: (v) => setState(() {
-                  _isSkipped = v;
-                  if (v) _isCompleted = false;
-                }),
-                title: const Text('Marked as skipped'),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              TextField(
-                controller: _noteCtrl,
-                decoration: const InputDecoration(labelText: 'Note (optional)'),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop((
-            value: double.tryParse(_valueCtrl.text.trim()),
-            isCompleted: _isCompleted,
-            isSkipped: _isSkipped,
-            note: _noteCtrl.text.trim(),
-          )),
-          child: const Text('Save'),
-        ),
-      ],
     );
   }
 }
