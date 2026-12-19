@@ -5,29 +5,40 @@ import 'package:habitflow/app/router/app_routes.dart';
 import 'package:habitflow/core/constants/app_spacing.dart';
 import 'package:habitflow/core/platform/platform_capabilities.dart';
 import 'package:habitflow/core/theme/app_colors.dart';
-import 'package:habitflow/core/theme/theme_mode_provider.dart';
 import 'package:habitflow/core/widgets/app_card.dart';
 import 'package:habitflow/core/widgets/configuration_banner.dart';
+import 'package:habitflow/core/widgets/empty_state_view.dart';
 import 'package:habitflow/core/widgets/section_header.dart';
 import 'package:habitflow/core/widgets/status_badge.dart';
+import 'package:habitflow/domain/services/habit_progress_calculator.dart';
+import 'package:habitflow/domain/services/local_date_service.dart';
+import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
+import 'package:habitflow/features/dashboard/presentation/controllers/dashboard_controller.dart';
+import 'package:habitflow/features/dashboard/presentation/widgets/habit_checkin_card.dart';
+import 'package:habitflow/features/profile/presentation/controllers/profile_controller.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Phase 0 Overview screen introducing the responsive SaaS dashboard layout,
-/// truthful configuration/sync status, and working theme/navigation links.
+/// Phase 3 Today Dashboard powered strictly by local Drift SQLite streams (§9.5).
 class OverviewScreen extends ConsumerWidget {
   const OverviewScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final dashboardAsync = ref.watch(todayDashboardProvider);
     final environment = ref.watch(appEnvironmentProvider);
     final validation = ref.watch(environmentValidationProvider);
-    final capabilities = ref.watch(platformCapabilitiesProvider);
     final syncStatus = ref.watch(foundationSyncStatusProvider);
-    final themeMode = ref.watch(themeModeControllerProvider);
+    final authState = ref.watch(currentAuthStateProvider);
+    final profileState = ref.watch(profileControllerProvider).asData?.value;
+    final groupingMode = ref.watch(dashboardGroupingProvider);
     final colors = context.flowColors;
     final textTheme = context.textTheme;
-    final formattedDate = DateFormat('EEEE, MMMM d, y').format(DateTime.now());
+
+    final greetingName =
+        profileState?.profile?.effectiveDisplayName ??
+        authState.user?.displayNameHint ??
+        'HabitFlow';
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -44,106 +55,207 @@ class OverviewScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Welcome to HabitFlow',
-                              style: textTheme.headlineMedium,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Welcome, $greetingName',
+                            style: textTheme.headlineMedium,
+                          ),
+                          const SizedBox(height: AppSpacing.xxs),
+                          Text(
+                            _formatHeaderDate(
+                              dashboardAsync.asData?.value.todayLocalDate,
                             ),
-                            const SizedBox(height: AppSpacing.xxs),
-                            Text(
-                              formattedDate,
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: colors.textMuted,
-                              ),
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: colors.textMuted,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: AppSpacing.sm),
-                      StatusBadge(
-                        label: syncStatus.label,
-                        icon: Icons.offline_pin_outlined,
-                        tone: validation.isConfigured
-                            ? StatusTone.brand
-                            : StatusTone.info,
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          StatusBadge(
+                            label: syncStatus.label,
+                            icon:
+                                syncStatus.state ==
+                                    FoundationSyncState.pendingLocalChanges
+                                ? Icons.outbox_outlined
+                                : Icons.offline_pin_outlined,
+                            tone:
+                                syncStatus.state ==
+                                    FoundationSyncState.pendingLocalChanges
+                                ? StatusTone.warning
+                                : StatusTone.brand,
+                          ),
+                          FilledButton.icon(
+                            onPressed: () => context.go(AppRoutes.newHabit),
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            label: const Text('New Habit'),
+                          ),
+                          OutlinedButton(
+                            onPressed: () =>
+                                context.go(AppRoutes.settingsProfile),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.account_circle_outlined, size: 18),
+                                SizedBox(width: AppSpacing.xs),
+                                Flexible(
+                                  child: Text(
+                                    'Edit Profile & Avatar',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.lg),
-                  ConfigurationBanner(
-                    environment: environment,
-                    validation: validation,
-                    onOpenSettings: () => context.go(AppRoutes.settings),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  const SectionHeader(
-                    title: 'Phase 0 Foundation Status',
-                    subtitle: 'Core multi-platform architecture, routing, theme system, and environment validation are active.',
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _FoundationMetricsGrid(
-                    isWide: isWide,
-                    themeMode: themeMode,
-                    capabilities: capabilities,
-                    isSupabaseConfigured: validation.isConfigured,
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  AppCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  if (!validation.isConfigured) ...[
+                    ConfigurationBanner(
+                      environment: environment,
+                      validation: validation,
+                      onOpenSettings: () => context.go(AppRoutes.settings),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+                  dashboardAsync.when(
+                    loading: () => const Padding(
+                      padding: EdgeInsets.all(AppSpacing.xxl),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                    error: (err, _) => EmptyStateView(
+                      icon: Icons.error_outline_rounded,
+                      title: 'Unable to load Today dashboard',
+                      description: err.toString(),
+                      badgeLabel: 'Local DB Error',
+                      badgeTone: StatusTone.danger,
+                    ),
+                    data: (data) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.rocket_launch_outlined,
-                              color: colors.brandAccent,
+                        _TodaySummaryCard(data: data, isWide: isWide),
+                        const SizedBox(height: AppSpacing.lg),
+                        if (data.hasNoHabitsYet)
+                          EmptyStateView(
+                            icon: Icons.track_changes_rounded,
+                            title: 'No habits yet',
+                            description: 'Start with one small routine. Your habits save to SQLite on this device first and work completely offline.',
+                            badgeLabel: 'Offline-First',
+                            badgeIcon: Icons.offline_pin_outlined,
+                            badgeTone: StatusTone.brand,
+                            actionLabel: 'Create Your First Habit',
+                            onAction: () => context.go(AppRoutes.newHabit),
+                          )
+                        else if (data.hasNoHabitsDueToday)
+                          EmptyStateView(
+                            icon: Icons.weekend_outlined,
+                            title: 'No habits due today',
+                            description:
+                                'None of your active habits are scheduled for ${data.todayLocalDate}. Enjoy your scheduled rest day or manage schedules in My Habits.',
+                            badgeLabel: 'Rest / Unscheduled',
+                            badgeTone: StatusTone.info,
+                            actionLabel: 'View My Habits',
+                            onAction: () => context.go(AppRoutes.habits),
+                          )
+                        else ...[
+                          if (data.allCompletedToday) ...[
+                            AppCard(
+                              padding: const EdgeInsets.all(AppSpacing.md),
+                              backgroundColor: colors.successSoft.withValues(
+                                alpha: 0.45,
+                              ),
+                              borderColor: colors.success.withValues(
+                                alpha: 0.35,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.celebration_outlined,
+                                    color: colors.success,
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: Text(
+                                      'All ${data.dueHabitsCount} scheduled habits completed today.',
+                                      style: textTheme.titleSmall?.copyWith(
+                                        color: colors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
+                            const SizedBox(height: AppSpacing.md),
+                          ],
+                          SectionHeader(
+                            title: 'Today\'s Habits',
+                            subtitle: data.insightMessage,
+                            trailing: SegmentedButton<DashboardGroupingMode>(
+                              segments: const [
+                                ButtonSegment(
+                                  value: DashboardGroupingMode.routine,
+                                  label: Text('Routine'),
+                                ),
+                                ButtonSegment(
+                                  value: DashboardGroupingMode.category,
+                                  label: Text('Category'),
+                                ),
+                              ],
+                              selected: {groupingMode},
+                              onSelectionChanged: (sel) {
+                                if (sel.isNotEmpty) {
+                                  ref
+                                      .read(dashboardGroupingProvider.notifier)
+                                      .setMode(sel.first);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          for (final section in data.groupedSections) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.xs,
+                              ),
                               child: Text(
-                                'Offline-First Roadmap Progress',
-                                style: textTheme.titleMedium,
+                                section.title,
+                                style: textTheme.titleSmall?.copyWith(
+                                  color: colors.textMuted,
+                                ),
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          'Habit creation, SQLite/Drift persistence, and Supabase two-way sync will unlock progressively through Phases 1–4. '
-                          'No simulated or fake habits are displayed here.',
-                          style: textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.sm,
-                          children: [
-                            FilledButton.icon(
-                              onPressed: () => context.go(AppRoutes.settings),
-                              icon: const Icon(Icons.tune_rounded, size: 18),
-                              label: const Text('Appearance & Diagnostics'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: () => context.go(AppRoutes.habits),
-                              icon: const Icon(
-                                Icons.check_circle_outline_rounded,
-                                size: 18,
+                            for (final eval in section.items) ...[
+                              HabitCheckinCard(
+                                evaluation: eval,
+                                streak:
+                                    data.streaksByHabitId[eval.habit.id] ??
+                                    HabitStreakSummary.empty,
+                                localDate: data.todayLocalDate,
+                                category:
+                                    data.categoriesById[eval.habit.categoryId],
+                                onOpenDetail: () => context.go(
+                                  AppRoutes.habitDetail(eval.habit.id),
+                                ),
                               ),
-                              label: const Text('Explore Habits Module'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: () => context.go(AppRoutes.login),
-                              icon: const Icon(Icons.lock_outline, size: 18),
-                              label: const Text('Phase 1 Auth Preview'),
-                            ),
+                              const SizedBox(height: AppSpacing.sm),
+                            ],
+                            const SizedBox(height: AppSpacing.sm),
                           ],
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -155,137 +267,195 @@ class OverviewScreen extends ConsumerWidget {
       },
     );
   }
+
+  static String _formatHeaderDate(String? localDate) {
+    final date = localDate != null
+        ? LocalDateService.parseDateOnly(localDate)
+        : DateTime.now();
+    return DateFormat('EEEE, MMMM d, y').format(date);
+  }
 }
 
-class _FoundationMetricsGrid extends StatelessWidget {
-  const _FoundationMetricsGrid({
-    required this.isWide,
-    required this.themeMode,
-    required this.capabilities,
-    required this.isSupabaseConfigured,
-  });
+class _TodaySummaryCard extends StatelessWidget {
+  const _TodaySummaryCard({required this.data, required this.isWide});
 
+  final TodayDashboardData data;
   final bool isWide;
-  final ThemeMode themeMode;
-  final PlatformCapabilities capabilities;
-  final bool isSupabaseConfigured;
 
   @override
   Widget build(BuildContext context) {
-    final cards = [
-      _SummaryTile(
-        icon: Icons.palette_outlined,
-        title: 'Theme System',
-        value: switch (themeMode) {
-          ThemeMode.system => 'System',
-          ThemeMode.light => 'Light',
-          ThemeMode.dark => 'Dark',
-        },
-        subtitle: 'Light, Dark & System persisted locally',
-        tone: StatusTone.brand,
-      ),
-      _SummaryTile(
-        icon: Icons.devices_outlined,
-        title: 'Active Target',
-        value: capabilities.platformName,
-        subtitle: capabilities.backgroundSyncNote,
-        tone: StatusTone.info,
-      ),
-      const _SummaryTile(
-        icon: Icons.storage_outlined,
-        title: 'Local Engine',
-        value: 'Phase 2',
-        subtitle: 'Drift + SQLite + durable outbox queued next',
-        tone: StatusTone.neutral,
-      ),
-      _SummaryTile(
-        icon: Icons.cloud_outlined,
-        title: 'Cloud Backend',
-        value: isSupabaseConfigured ? 'Configured' : 'Pending Keys',
-        subtitle: isSupabaseConfigured
-            ? 'Ready for Phase 1 Supabase Auth'
-            : 'Requires SUPABASE_URL & publishable key',
-        tone: isSupabaseConfigured ? StatusTone.success : StatusTone.warning,
-      ),
-    ];
+    final colors = context.flowColors;
+    final textTheme = context.textTheme;
+    final pct = data.completionPercent.round();
 
-    if (!isWide) {
-      return Column(
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < cards.length; i++) ...[
-            cards[i],
-            if (i < cards.length - 1) const SizedBox(height: AppSpacing.sm),
-          ],
+          Wrap(
+            spacing: AppSpacing.lg,
+            runSpacing: AppSpacing.md,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 62,
+                    height: 62,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        CircularProgressIndicator(
+                          value: (data.completionPercent / 100).clamp(0.0, 1.0),
+                          strokeWidth: 7,
+                          backgroundColor: colors.surfaceMuted,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            pct == 100 && data.dueHabitsCount > 0
+                                ? colors.success
+                                : colors.brandAccent,
+                          ),
+                        ),
+                        Text('$pct%', style: textTheme.titleSmall),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Today\'s Progress', style: textTheme.titleLarge),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${data.completedTodayCount} completed • '
+                          '${data.dueHabitsCount} due • '
+                          '${data.remainingTodayCount} remaining',
+                          style: textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  _MiniStat(
+                    icon: Icons.local_fire_department_outlined,
+                    label: 'Top Active Streak',
+                    value: '${data.topCurrentStreak}',
+                  ),
+                  _MiniStat(
+                    icon: Icons.emoji_events_outlined,
+                    label: 'Best Streak',
+                    value: '${data.bestStreakOverall}',
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          const Divider(),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'This Week Preview',
+            style: textTheme.labelMedium?.copyWith(color: colors.textMuted),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final day in data.weeklyPreview)
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        day.shortDayLabel,
+                        style: textTheme.labelMedium?.copyWith(
+                          color: day.isToday
+                              ? colors.brandAccent
+                              : colors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        width: 28,
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: day.isFuture
+                              ? colors.surfaceMuted
+                              : (day.scheduledCount > 0 &&
+                                        day.completedCount >= day.scheduledCount
+                                    ? colors.successSoft
+                                    : (day.completedCount > 0
+                                          ? colors.brandAccentSoft
+                                          : colors.surfaceMuted)),
+                          border: day.isToday
+                              ? Border.all(color: colors.brandAccent, width: 2)
+                              : null,
+                        ),
+                        child: Icon(
+                          day.isFuture
+                              ? Icons.remove_rounded
+                              : (day.scheduledCount > 0 &&
+                                        day.completedCount >= day.scheduledCount
+                                    ? Icons.check_rounded
+                                    : (day.completedCount > 0
+                                          ? Icons.timelapse_rounded
+                                          : Icons.circle_outlined)),
+                          size: 14,
+                          color: day.isFuture
+                              ? colors.textMuted
+                              : (day.scheduledCount > 0 &&
+                                        day.completedCount >= day.scheduledCount
+                                    ? colors.success
+                                    : (day.completedCount > 0
+                                          ? colors.brandAccent
+                                          : colors.textMuted)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ],
-      );
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 900 ? 4 : 2;
-        const gap = AppSpacing.md;
-        final itemWidth =
-            (constraints.maxWidth - gap * (columns - 1)) / columns;
-
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final card in cards) SizedBox(width: itemWidth, child: card),
-          ],
-        );
-      },
+      ),
     );
   }
 }
 
-class _SummaryTile extends StatelessWidget {
-  const _SummaryTile({
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({
     required this.icon,
-    required this.title,
+    required this.label,
     required this.value,
-    required this.subtitle,
-    required this.tone,
   });
 
   final IconData icon;
-  final String title;
+  final String label;
   final String value;
-  final String subtitle;
-  final StatusTone tone;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = context.textTheme;
-    final colors = context.flowColors;
-
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 18, color: colors.brandAccent),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: Text(
-                  title,
-                  style: textTheme.labelMedium?.copyWith(
-                    color: colors.textMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(value, style: textTheme.headlineSmall),
-          const SizedBox(height: AppSpacing.xs),
-          StatusBadge(label: title, icon: icon, tone: tone),
-          const SizedBox(height: AppSpacing.xs),
-          Text(subtitle, style: textTheme.bodySmall),
-        ],
-      ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18, color: context.flowColors.brandAccent),
+        const SizedBox(width: AppSpacing.xxs),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(value, style: context.textTheme.titleMedium),
+            Text(label, style: context.textTheme.bodySmall),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -15,6 +15,7 @@ major_version = 15
 [auth]
 enabled = true
 site_url = "http://localhost:3000"
+additional_redirect_urls = ["habitflow://auth-callback"]
 enable_signup = true
 
 [auth.email]

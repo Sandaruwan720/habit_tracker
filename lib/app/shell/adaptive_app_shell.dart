@@ -7,6 +7,9 @@ import 'package:habitflow/core/platform/platform_capabilities.dart';
 import 'package:habitflow/core/theme/app_colors.dart';
 import 'package:habitflow/core/theme/theme_mode_provider.dart';
 import 'package:habitflow/core/widgets/status_badge.dart';
+import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
+import 'package:habitflow/features/profile/presentation/controllers/profile_controller.dart';
+import 'package:habitflow/features/profile/presentation/widgets/user_avatar.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Responsive application shell adapting between Mobile Bottom Bar + Drawer,
@@ -186,7 +189,14 @@ class _DesktopShell extends ConsumerWidget {
                   onToggleTheme: () => ref
                       .read(themeModeControllerProvider.notifier)
                       .cycleThemeMode(),
-                  onOpenSettings: () => onSelectBranch(7),
+                  onOpenProfile: () {
+                    final isAuth = ref
+                        .read(currentAuthStateProvider)
+                        .isAuthenticated;
+                    context.go(
+                      isAuth ? AppRoutes.settingsProfile : AppRoutes.login,
+                    );
+                  },
                 ),
                 Expanded(child: navigationShell),
               ],
@@ -265,7 +275,14 @@ class _TabletShell extends ConsumerWidget {
                   onToggleTheme: () => ref
                       .read(themeModeControllerProvider.notifier)
                       .cycleThemeMode(),
-                  onOpenSettings: () => onSelectBranch(7),
+                  onOpenProfile: () {
+                    final isAuth = ref
+                        .read(currentAuthStateProvider)
+                        .isAuthenticated;
+                    context.go(
+                      isAuth ? AppRoutes.settingsProfile : AppRoutes.login,
+                    );
+                  },
                 ),
                 Expanded(child: navigationShell),
               ],
@@ -318,10 +335,11 @@ class _MobileShell extends ConsumerWidget {
                 ref.read(themeModeControllerProvider.notifier).cycleThemeMode(),
             icon: Icon(_themeIcon(themeMode)),
           ),
-          IconButton(
-            tooltip: 'Settings & Diagnostics',
-            onPressed: () => onSelectBranch(7),
-            icon: const Icon(Icons.tune_rounded),
+          _HeaderAvatarButton(
+            onPressed: () {
+              final isAuth = ref.read(currentAuthStateProvider).isAuthenticated;
+              context.go(isAuth ? AppRoutes.settingsProfile : AppRoutes.login);
+            },
           ),
         ],
       ),
@@ -464,7 +482,7 @@ class _TopHeaderBar extends StatelessWidget {
     required this.syncLabel,
     required this.isConfigured,
     required this.onToggleTheme,
-    required this.onOpenSettings,
+    required this.onOpenProfile,
   });
 
   final String title;
@@ -472,7 +490,7 @@ class _TopHeaderBar extends StatelessWidget {
   final String syncLabel;
   final bool isConfigured;
   final VoidCallback onToggleTheme;
-  final VoidCallback onOpenSettings;
+  final VoidCallback onOpenProfile;
 
   @override
   Widget build(BuildContext context) {
@@ -501,12 +519,49 @@ class _TopHeaderBar extends StatelessWidget {
             onPressed: onToggleTheme,
             icon: Icon(_themeIcon(themeMode)),
           ),
-          IconButton(
-            tooltip: 'Settings & Diagnostics',
-            onPressed: onOpenSettings,
-            icon: const Icon(Icons.account_circle_outlined),
-          ),
+          _HeaderAvatarButton(onPressed: onOpenProfile),
         ],
+      ),
+    );
+  }
+}
+
+class _HeaderAvatarButton extends ConsumerWidget {
+  const _HeaderAvatarButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authState = ref.watch(currentAuthStateProvider);
+    final profileState = ref.watch(profileControllerProvider).asData?.value;
+    final profile = profileState?.profile;
+
+    if (!authState.isAuthenticated || profile == null) {
+      return IconButton(
+        tooltip: authState.isAuthenticated ? 'Profile & Account' : 'Sign In',
+        onPressed: onPressed,
+        icon: const Icon(Icons.account_circle_outlined),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(right: AppSpacing.xs),
+      child: Tooltip(
+        message: 'Profile (${profile.effectiveDisplayName})',
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: UserAvatar(
+              initials: profile.initials,
+              imageUrl: profileState?.avatarUrl,
+              radius: 16,
+              semanticLabel: 'Open profile for ${profile.effectiveDisplayName}',
+            ),
+          ),
+        ),
       ),
     );
   }

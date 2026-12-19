@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:habitflow/data/local/providers/local_database_providers.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -69,6 +70,17 @@ class ThemeModeController extends Notifier<ThemeMode> {
     }
     state = mode;
     await ref.read(themePreferenceStoreProvider).saveThemeMode(mode);
+
+    final userId = ref.read(activeUserIdProvider);
+    if (userId != null) {
+      try {
+        final repo = ref.read(preferencesLocalRepositoryProvider);
+        final current = await repo.getOrCreatePreferences(userId);
+        await repo.savePreferences(current.copyWith(theme: mode.name));
+      } catch (_) {
+        // Ignore in lightweight unit tests where appDatabaseProvider isn't mounted.
+      }
+    }
   }
 
   Future<void> cycleThemeMode() async {

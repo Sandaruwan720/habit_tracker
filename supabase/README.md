@@ -4,9 +4,9 @@ This directory holds version-controlled Supabase configuration, PostgreSQL migra
 
 ## Current Phase Status
 
-- **Phase 0 (Complete):** Directory structure and workflow documentation initialized. No tables or RLS policies have been deployed yet.
-- **Phase 1 (Next):** Authentication setup, `profiles` table migration, RLS policies, and private `avatars` Storage bucket policies.
-- **Phase 4 (Planned):** Full cloud schema (`user_preferences`, `categories`, `routines`, `habits`, `habit_logs`, `goals`, `goal_habits`, `reminders`, `achievements`, `sync_operations`), indexes, idempotency ledger, and two-user RLS verification.
+- **Phase 0 (Complete):** Directory structure and workflow documentation initialized.
+- **Phase 1 (Current):** `202612180001_phase1_profiles_and_storage.sql` — creates `public.profiles`, `handle_new_user()` trigger, strict owner-only RLS (`auth.uid() = id`), and the private `avatars` Storage bucket with path-scoped policies (`<user_id>/...`).
+- **Phase 4 (Planned):** Full cloud sync schema (`user_preferences`, `categories`, `routines`, `habits`, `habit_logs`, `goals`, `goal_habits`, `reminders`, `achievements`, `sync_operations`), indexes, idempotency ledger, and two-user RLS verification.
 
 ## Client Configuration (Security Rules)
 
@@ -25,4 +25,13 @@ supabase link --project-ref <your-project-ref>
 supabase db push
 ```
 
-Or run each numbered SQL file under `supabase/migrations/` in chronological order in **Supabase Dashboard → SQL Editor**.
+Or run each numbered SQL file under `supabase/migrations/` in chronological order in **Supabase Dashboard → SQL Editor**:
+
+1. `supabase/migrations/202612180001_phase1_profiles_and_storage.sql`
+
+## Verifying Phase 1 RLS
+
+Verify with two separate user accounts (User A and User B):
+- User A can `SELECT`, `INSERT`, and `UPDATE` only their own `profiles` row (`id = auth.uid()`).
+- User A cannot read or update User B's `profiles` row or files inside `avatars/<user_b_id>/`.
+- Unauthenticated `anon` requests to `public.profiles` are denied.

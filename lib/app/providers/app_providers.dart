@@ -2,9 +2,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habitflow/core/config/app_environment.dart';
 import 'package:habitflow/core/platform/platform_capabilities.dart';
+import 'package:habitflow/data/local/database/daos/outbox_dao.dart';
+import 'package:habitflow/data/local/providers/local_database_providers.dart';
+import 'package:habitflow/data/remote/supabase_client_service.dart';
+import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
 
-/// Truthful local/cloud sync indicator state before Phase 2/4 are built.
-enum FoundationSyncState { localFoundationOnly, awaitingSupabaseConfig }
+/// Truthful local/cloud sync indicator state reflecting outbox queue state.
+enum FoundationSyncState {
+  awaitingSupabaseConfig,
+  supabaseInitFailed,
+  signedOut,
+  pendingLocalChanges,
+  localDbReadySyncPhase4,
+}
 
 @immutable
 class FoundationSyncStatus {
@@ -31,6 +41,11 @@ final environmentValidationProvider = Provider<EnvironmentValidationResult>((
   return ref.watch(appEnvironmentProvider).validate();
 });
 
+/// Result of initializing the Supabase SDK during bootstrap.
+final supabaseBootstrapStateProvider = Provider<SupabaseBootstrapState>((ref) {
+  return const SupabaseBootstrapState(phase: SupabaseInitPhase.unconfigured);
+});
+
 /// Detected platform capabilities for the running OS.
 final platformCapabilitiesProvider = Provider<PlatformCapabilities>((ref) {
   return PlatformCapabilities.detect();
@@ -51,21 +66,48 @@ final sidebarCollapsedProvider =
       SidebarCollapsedController.new,
     );
 
-/// Provides an honest Phase 0 sync status indicator (never claims synced until
-/// Supabase + Drift sync engine exist and confirm cloud writes).
+/// Provides an honest Phase 2 status indicator reflecting Supabase init,
+/// authentication, and real Drift outbox queue counts.
 final foundationSyncStatusProvider = Provider<FoundationSyncStatus>((ref) {
   final validation = ref.watch(environmentValidationProvider);
+  final supabaseState = ref.watch(supabaseBootstrapStateProvider);
+  final authState = ref.watch(currentAuthStateProvider);
+  final outboxSummary =
+      ref.watch(outboxSummaryStreamProvider).asData?.value ??
+      OutboxSummary.empty;
+
   if (!validation.isConfigured) {
     return const FoundationSyncStatus(
       state: FoundationSyncState.awaitingSupabaseConfig,
-      label: 'Phase 0 Foundation',
-      detail: 'Local DB (Phase 2) and Supabase sync (Phase 4) pending setup.',
+      label: 'Setup Needed',
+      detail: 'Provide SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.',
+    );
+  }
+  if (supabaseState.phase == SupabaseInitPhase.failed) {
+    return FoundationSyncStatus(
+      state: FoundationSyncState.supabaseInitFailed,
+      label: 'Supabase Init Failed',
+      detail:
+          supabaseState.errorMessage ?? 'Unable to initialize Supabase SDK.',
+    );
+  }
+  if (!authState.isAuthenticated) {
+    return const FoundationSyncStatus(
+      state: FoundationSyncState.signedOut,
+      label: 'Auth Ready • Signed Out',
+      detail: 'Sign in to access your local database and cloud profile.',
+    );
+  }
+  if (outboxSummary.hasPendingWork) {
+    return FoundationSyncStatus(
+      state: FoundationSyncState.pendingLocalChanges,
+      label: 'Saved locally (${outboxSummary.totalUnresolved} pending)',
+      detail: 'Local mutations are queued in SQLite outbox; cloud push sync activates in Phase 4.',
     );
   }
   return const FoundationSyncStatus(
-    state: FoundationSyncState.localFoundationOnly,
-    label: 'Env Ready • Local Foundation',
-    detail:
-        'Supabase client keys detected; Drift & Auth initialize in Phase 1–2.',
+    state: FoundationSyncState.localDbReadySyncPhase4,
+    label: 'Local DB Ready • Sync Phase 4',
+    detail: 'Drift SQLite v2 active with 0 pending outbox operations.',
   );
 });

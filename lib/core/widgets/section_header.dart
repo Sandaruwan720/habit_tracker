@@ -20,31 +20,46 @@ class SectionHeader extends StatelessWidget {
     final textTheme = context.textTheme;
     final colors = context.flowColors;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final headerText = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: textTheme.titleLarge),
+            if (subtitle != null) ...[
+              const SizedBox(height: AppSpacing.xxs),
+              Text(
+                subtitle!,
+                style: textTheme.bodyMedium?.copyWith(color: colors.textMuted),
+              ),
+            ],
+          ],
+        );
+
+        if (trailing == null) {
+          return headerText;
+        }
+
+        if (constraints.maxWidth < 560) {
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: textTheme.titleLarge),
-              if (subtitle != null) ...[
-                const SizedBox(height: AppSpacing.xxs),
-                Text(
-                  subtitle!,
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: colors.textMuted,
-                  ),
-                ),
-              ],
+              headerText,
+              const SizedBox(height: AppSpacing.sm),
+              trailing!,
             ],
-          ),
-        ),
-        if (trailing != null) ...[
-          const SizedBox(width: AppSpacing.md),
-          trailing!,
-        ],
-      ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: headerText),
+            const SizedBox(width: AppSpacing.md),
+            Flexible(fit: FlexFit.loose, child: trailing!),
+          ],
+        );
+      },
     );
   }
 }

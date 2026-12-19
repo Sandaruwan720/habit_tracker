@@ -2,17 +2,17 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "HabitFlow (No env file — Foundation Mode)",
-      "request": "launch",
-      "type": "dart"
-    },
-    {
       "name": "HabitFlow (Development — .env.development)",
       "request": "launch",
       "type": "dart",
       "toolArgs": [
         "--dart-define-from-file=.env.development"
       ]
+    },
+    {
+      "name": "HabitFlow (No env file — Foundation Mode)",
+      "request": "launch",
+      "type": "dart"
     },
     {
       "name": "HabitFlow (Production — .env.production)",

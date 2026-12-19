@@ -5,16 +5,24 @@ import 'package:material_ui/material_ui.dart';
 abstract final class AppRoutes {
   static const String overview = '/overview';
   static const String habits = '/habits';
+  static const String newHabit = '/habits/new';
+  static String habitDetail(String id) => '/habits/$id';
+  static String editHabit(String id) => '/habits/$id/edit';
   static const String routines = '/routines';
   static const String calendar = '/calendar';
   static const String analytics = '/analytics';
   static const String goals = '/goals';
   static const String achievements = '/achievements';
   static const String settings = '/settings';
+  static const String settingsProfile = '/settings/profile';
+  static const String changePassword = '/settings/change-password';
 
-  // Phase 1 routes
+  // Phase 1 authentication routes
   static const String login = '/auth/login';
   static const String register = '/auth/register';
+  static const String verifyEmail = '/auth/verify-email';
+  static const String forgotPassword = '/auth/forgot-password';
+  static const String resetPassword = '/auth/reset-password';
   static const String onboarding = '/onboarding';
 }
 

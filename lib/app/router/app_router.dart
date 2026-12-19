@@ -3,50 +3,83 @@ import 'package:go_router/go_router.dart';
 import 'package:habitflow/app/router/app_routes.dart';
 import 'package:habitflow/app/shell/adaptive_app_shell.dart';
 import 'package:habitflow/core/widgets/phase_placeholder_screen.dart';
+import 'package:habitflow/features/authentication/domain/entities/auth_user.dart';
+import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
+import 'package:habitflow/features/authentication/presentation/screens/forgot_password_screen.dart';
+import 'package:habitflow/features/authentication/presentation/screens/login_screen.dart';
+import 'package:habitflow/features/authentication/presentation/screens/register_screen.dart';
+import 'package:habitflow/features/authentication/presentation/screens/reset_password_screen.dart';
+import 'package:habitflow/features/authentication/presentation/screens/verify_email_screen.dart';
 import 'package:habitflow/features/dashboard/presentation/overview_screen.dart';
+import 'package:habitflow/features/habits/presentation/screens/habit_detail_screen.dart';
+import 'package:habitflow/features/habits/presentation/screens/habit_editor_screen.dart';
+import 'package:habitflow/features/habits/presentation/screens/my_habits_screen.dart';
+import 'package:habitflow/features/profile/presentation/screens/profile_screen.dart';
+import 'package:habitflow/features/routines/presentation/screens/routines_screen.dart';
 import 'package:habitflow/features/settings/presentation/settings_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Application router provider configured with GoRouter's indexed stateful shell
-/// across all 8 HabitFlow information architecture destinations.
+/// across all 8 HabitFlow sections plus session-aware auth/profile/habit routes.
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final refreshNotifier = ref.watch(authRouterRefreshNotifierProvider);
+
   return GoRouter(
     initialLocation: AppRoutes.overview,
+    refreshListenable: refreshNotifier,
+    redirect: (context, state) {
+      final authState = ref.read(currentAuthStateProvider);
+      final location = state.matchedLocation;
+      final isAuthRoute = location.startsWith('/auth');
+      final isDiagnosticsAllowed = location == AppRoutes.settings;
+
+      if (authState.status == AuthSessionStatus.passwordRecovery) {
+        if (location != AppRoutes.resetPassword) {
+          return AppRoutes.resetPassword;
+        }
+        return null;
+      }
+
+      if (!authState.isAuthenticated) {
+        if (isAuthRoute || isDiagnosticsAllowed) {
+          return null;
+        }
+        return AppRoutes.login;
+      }
+
+      if (location == '/' ||
+          location == AppRoutes.login ||
+          location == AppRoutes.register ||
+          location == AppRoutes.verifyEmail ||
+          location == AppRoutes.forgotPassword) {
+        return AppRoutes.overview;
+      }
+
+      return null;
+    },
     routes: [
       GoRoute(path: '/', redirect: (_, _) => AppRoutes.overview),
       GoRoute(
         path: AppRoutes.login,
-        builder: (context, state) => Scaffold(
-          appBar: AppBar(title: const Text('Sign In')),
-          body: const PhasePlaceholderScreen(
-            title: 'Authentication & Profile',
-            phaseBadge: 'Phase 1',
-            description: 'Supabase Auth login, registration, email verification, password reset, and account-scoped profile management are scheduled for Phase 1.',
-            icon: Icons.lock_outline_rounded,
-            plannedCapabilities: [
-              'Email/password registration and login via supabase_flutter',
-              'Email verification and password reset workflows',
-              'Session persistence and offline-capable authenticated grace policy',
-              'User profile with avatar storage and timezone configuration',
-            ],
-          ),
-        ),
+        builder: (context, state) =>
+            LoginScreen(initialEmail: state.uri.queryParameters['email']),
       ),
       GoRoute(
         path: AppRoutes.register,
-        builder: (context, state) => Scaffold(
-          appBar: AppBar(title: const Text('Create Account')),
-          body: const PhasePlaceholderScreen(
-            title: 'Registration',
-            phaseBadge: 'Phase 1',
-            description: 'Account creation and verification activate in Phase 1 once Supabase public client credentials are configured.',
-            icon: Icons.person_add_alt_1_outlined,
-            plannedCapabilities: [
-              'Validated registration with email verification',
-              'Automatic profile row initialization protected by RLS',
-            ],
-          ),
-        ),
+        builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.verifyEmail,
+        builder: (context, state) =>
+            VerifyEmailScreen(email: state.uri.queryParameters['email']),
+      ),
+      GoRoute(
+        path: AppRoutes.forgotPassword,
+        builder: (context, state) => const ForgotPasswordScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.resetPassword,
+        builder: (context, state) => const ResetPasswordScreen(),
       ),
       GoRoute(
         path: AppRoutes.onboarding,
@@ -54,8 +87,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           appBar: AppBar(title: const Text('Welcome Setup')),
           body: const PhasePlaceholderScreen(
             title: 'Guided Onboarding',
-            phaseBadge: 'Phase 1 / 3',
-            description: 'Guided first-run preferences and starter habit templates will live here.',
+            phaseBadge: 'Phase 6',
+            description:
+                'Starter habit templates and guided setup arrive in Phase 6.',
             icon: Icons.explore_outlined,
             plannedCapabilities: [
               'Timezone, locale, and theme preferences',
@@ -81,17 +115,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: AppRoutes.habits,
-                builder: (context, state) => const PhasePlaceholderScreen(
-                  title: 'My Habits',
-                  phaseBadge: 'Phase 3',
-                  description: 'Full habit creation, editing, categories, flexible schedules, and measurement types arrive after the Drift local database in Phase 2.',
-                  icon: Icons.check_circle_outline_rounded,
-                  plannedCapabilities: [
-                    'Boolean, Count, Duration, Measurement, and Limit/Quit habit types',
-                    'Flexible schedules: daily, weekdays, every N days, N times/week or month',
-                    'SQLite-first persistence with atomic durable outbox writes',
-                  ],
-                ),
+                builder: (context, state) => const MyHabitsScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'new',
+                    builder: (context, state) => const HabitEditorScreen(),
+                  ),
+                  GoRoute(
+                    path: ':id',
+                    builder: (context, state) =>
+                        HabitDetailScreen(habitId: state.pathParameters['id']!),
+                    routes: [
+                      GoRoute(
+                        path: 'edit',
+                        builder: (context, state) => HabitEditorScreen(
+                          habitId: state.pathParameters['id'],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ],
           ),
@@ -99,16 +142,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: AppRoutes.routines,
-                builder: (context, state) => const PhasePlaceholderScreen(
-                  title: 'Routines & Templates',
-                  phaseBadge: 'Phase 3 & 6',
-                  description: 'Group habits into Morning, Afternoon, Evening, or custom routines and preview starter templates non-destructively.',
-                  icon: Icons.wb_sunny_outlined,
-                  plannedCapabilities: [
-                    'Morning, Afternoon, Evening, and custom routine groups',
-                    'Reorderable habits and starter templates (Study, Fitness, Reading, etc.)',
-                  ],
-                ),
+                builder: (context, state) => const RoutinesScreen(),
               ),
             ],
           ),
@@ -187,6 +221,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: AppRoutes.settings,
                 builder: (context, state) => const SettingsScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'profile',
+                    builder: (context, state) => const ProfileScreen(),
+                  ),
+                  GoRoute(
+                    path: 'change-password',
+                    builder: (context, state) =>
+                        const ResetPasswordScreen(isInAppChange: true),
+                  ),
+                ],
               ),
             ],
           ),

@@ -2,6 +2,40 @@
 
 All notable changes to **HabitFlow** will be documented in this file.
 
+## [0.4.0-phase3] — 2026-12-19
+
+### Added
+- `timezone` (`^0.11.2`) dependency and `LocalDateService` for DST-safe UTC-to-IANA local calendar date (`YYYY-MM-DD`) and week/month boundary helpers.
+- Pure-Dart `ScheduleEngine` supporting `everyDay`, `selectedWeekdays`, `everyNDays`, `everyNWeeks`, `timesPerWeek`, `timesPerMonth`, `startDate`/`endDate` bounds, and `restWeekdays`.
+- Pure-Dart `HabitProgressCalculator` supporting `boolean`, `count`, `duration`, `measurement`, and `limit` habits plus schedule-aware streak computation (daily, N-day, weekday, weekly/monthly frequency targets, rest days, and skipped check-ins).
+- Drift DAO & repository extensions (`getLogsForDate`, `watchLogsInRange`, `watchAllLogs`, `reorderHabits`, `reorderRoutines`) plus account-scoped stream/preference providers (`userTimezoneProvider`, `userWeekStartsOnProvider`, `todayLocalDateProvider`, `localAllHabitsStreamProvider`, `localAllLogsStreamProvider`, `habitLogsByIdStreamProvider`).
+- Offline-first Today Dashboard (`OverviewScreen`, `TodayDashboardData`, `HabitCheckinCard`) with completion percentage, weekly preview strip, Routine/Category grouping toggle, interactive check-ins (`Mark Done`, `+1`, numeric/note entry, live stopwatch timer), and Undo snackbars.
+- Full Habit & Routine management screens (`MyHabitsScreen`, `HabitEditorScreen`, `HabitDetailScreen`, `RoutinesScreen`, `HabitVisualTokens`, lifecycle-safe form dialogs, inline category manager, archive/restore, soft delete with Undo, editable local log history, and keyboard/touch reordering).
+- Responsive layout updates (`SectionHeader` `LayoutBuilder` narrow stacking, expanded dropdowns, profile dialog safety).
+- Phase 3 unit and widget test suites (`schedule_and_streak_test.dart`, `habit_management_and_dashboard_test.dart`).
+
+## [0.3.0-phase2] — 2026-12-19
+
+### Added
+- Drift + SQLite local database (`drift 2.36.0`, `drift_flutter 0.3.1`, `sqlite3 3.9.3`, `drift_dev 2.36.0`, `build_runner 2.17.2`) with 13 tables, foreign keys, and indexes.
+- Explicit local schema versioning (`schemaVersion = 2`) with `v1 → v2` column migration and `DatabaseBackupService` pre-upgrade SQLite snapshot backups.
+- 5 typed DAOs (`OutboxDao`, `AccountDao`, `OrganizationDao`, `HabitDao`, `GoalDao`) and Drift local repositories (`DriftHabitRepository`, `DriftCategoryRepository`, `DriftRoutineRepository`, `DriftGoalRepository`, `DriftPreferencesRepository`, `DriftOutboxRepository`, `DriftProfileCache`).
+- Atomic SQLite transaction guarantees writing entity mutations + durable `outbox_operations` idempotency items together.
+- Account-scoped Riverpod stream providers (`localHabitsStreamProvider`, `localCategoriesStreamProvider`, `localRoutinesStreamProvider`, `localGoalsStreamProvider`, `localPreferencesStreamProvider`, `outboxSummaryStreamProvider`, `accountStorageCountsProvider`) and outbox-protected sign-out/cache clearing.
+- Live **Local SQLite Database & Outbox** diagnostics panel in Settings and Overview.
+- Phase 2 unit and migration tests covering offline CRUD, atomic outbox enqueueing, app restart persistence, `v1 → v2` migration + backup, foreign-key ownership checks, and multi-account isolation.
+
+## [0.2.0-phase1] — 2026-12-19
+
+### Added
+- `supabase_flutter` (`^2.18.5`) and `image_picker` (`^1.2.4`) integration with PKCE session persistence.
+- `SupabaseClientService` initialization wrapper and sanitized error mapper translating `AuthException`, `PostgrestException`, `StorageException`, and network errors to typed `AppFailure` instances.
+- Authentication flow screens (`LoginScreen`, `RegisterScreen`, `VerifyEmailScreen`, `ForgotPasswordScreen`, `ResetPasswordScreen`) and GoRouter session-aware redirects.
+- Profile feature (`UserProfile`, `ProfileRepository`, `SupabaseProfileRepository`, account-isolated `SharedPreferencesProfileCache`, `AvatarPickerService`, `ProfileScreen`, `UserAvatar`) supporting display name, timezone, locale, week start day, and private `avatars` Storage upload/removal.
+- Idempotent Phase 1 Supabase migration (`supabase/migrations/202612180001_phase1_profiles_and_storage.sql`) with `profiles` table, `handle_new_user()` trigger, owner-only RLS policies, and private `avatars` Storage policies.
+- Android (`INTERNET`, `habitflow://auth-callback`) and iOS (`NSPhotoLibraryUsageDescription`, `NSCameraUsageDescription`, `CFBundleURLTypes`) configuration.
+- Unit, widget, and `.env.development` Supabase initialization smoke tests.
+
 ## [0.1.0-phase0] — 2026-12-18
 
 ### Added

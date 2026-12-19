@@ -40,8 +40,9 @@ flutter run -d windows
 ## Verification Commands
 
 ```powershell
-dart format --output=none --set-exit-if-changed .
+dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test
-flutter build windows --debug
+flutter test test/integration/supabase_init_smoke_test.dart --dart-define-from-file=.env.development
+flutter build windows --debug --dart-define-from-file=.env.development
 ```

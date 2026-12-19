@@ -3,23 +3,61 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habitflow/app/app.dart';
 import 'package:habitflow/app/providers/app_providers.dart';
 import 'package:habitflow/core/config/app_environment.dart';
+import 'package:habitflow/core/config/app_environment_loader.dart';
 import 'package:habitflow/core/theme/theme_mode_provider.dart';
+import 'package:habitflow/data/local/database/app_database.dart';
+import 'package:habitflow/data/local/providers/local_database_providers.dart';
+import 'package:habitflow/data/remote/supabase_client_service.dart';
+import 'package:habitflow/features/authentication/data/repositories/supabase_auth_repository.dart';
+import 'package:habitflow/features/authentication/domain/repositories/auth_repository.dart';
+import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
+import 'package:habitflow/features/profile/data/datasources/local_profile_cache.dart';
+import 'package:habitflow/features/profile/data/repositories/supabase_profile_repository.dart';
+import 'package:habitflow/features/profile/domain/repositories/profile_repository.dart';
+import 'package:habitflow/features/profile/presentation/controllers/profile_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
-/// Initializes platform bindings, preloads persisted theme settings to avoid
-/// startup flash, validates compile-time environment config, and boots the app.
-Future<void> bootstrap({AppEnvironment? environmentOverride}) async {
+/// Initializes platform bindings, preloads persisted theme settings, opens the
+/// Drift SQLite local database, initializes Supabase when configured, and boots.
+Future<void> bootstrap({
+  AppEnvironment? environmentOverride,
+  AppDatabase? databaseOverride,
+}) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final preferences = await SharedPreferences.getInstance();
   final themeStore = SharedPreferencesThemeStore(preferences);
-  final environment = environmentOverride ?? AppEnvironment.fromDartDefines();
+  final database = databaseOverride ?? await AppDatabase.openProduction();
+  final profileCache = DriftProfileCache(database);
+  final environment = environmentOverride ?? AppEnvironmentLoader.load();
+
+  final supabaseState = await SupabaseClientService.initializeIfConfigured(
+    environment,
+  );
+
+  final AuthRepository authRepository;
+  final ProfileRepository profileRepository;
+
+  if (supabaseState.isReady) {
+    final client = sb.Supabase.instance.client;
+    authRepository = SupabaseAuthRepository(client);
+    profileRepository = SupabaseProfileRepository(client, profileCache);
+  } else {
+    authRepository = UnconfiguredAuthRepository(supabaseState.errorMessage);
+    profileRepository = UnconfiguredProfileRepository();
+  }
 
   runApp(
     ProviderScope(
       overrides: [
+        appDatabaseProvider.overrideWithValue(database),
         themePreferenceStoreProvider.overrideWithValue(themeStore),
+        localProfileCacheProvider.overrideWithValue(profileCache),
         appEnvironmentProvider.overrideWithValue(environment),
+        supabaseBootstrapStateProvider.overrideWithValue(supabaseState),
+        authRepositoryProvider.overrideWithValue(authRepository),
+        profileRepositoryProvider.overrideWithValue(profileRepository),
       ],
       child: const HabitFlowApp(),
     ),

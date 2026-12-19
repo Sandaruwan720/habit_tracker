@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:habitflow/core/config/app_environment.dart';
+import 'package:habitflow/core/config/app_environment_loader.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   group('AppFlavor.parse', () {
@@ -86,6 +90,42 @@ void main() {
       expect(secretResult.hasSecurityViolation, isTrue);
       expect(roleResult.isConfigured, isFalse);
       expect(roleResult.hasSecurityViolation, isTrue);
+    });
+  });
+
+  group('AppEnvironmentLoader', () {
+    test('parses dotenv content ignoring BOM, comments, and quotes', () {
+      final parsed = AppEnvironmentLoader.parseEnvContent('''\uFEFF# Comment
+APP_ENV=development
+SUPABASE_URL="https://demo-project.supabase.co"
+SUPABASE_PUBLISHABLE_KEY='sb_publishable_demo_token'
+''');
+      expect(parsed, isNotNull);
+      expect(parsed!.flavor, AppFlavor.development);
+      expect(parsed.supabaseUrl, 'https://demo-project.supabase.co');
+      expect(parsed.supabasePublishableKey, 'sb_publishable_demo_token');
+      expect(parsed.validate().isConfigured, isTrue);
+    });
+
+    test('loads .env.development from workspace root in debug mode', () async {
+      final tempDir = await Directory.systemTemp.createTemp('habitflow_env_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final envFile = File(p.join(tempDir.path, '.env.development'));
+      await envFile.writeAsString('''
+APP_ENV=development
+SUPABASE_URL=https://local-test.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_test_only
+''');
+
+      final nested = Directory(p.join(tempDir.path, 'build', 'windows'));
+      await nested.create(recursive: true);
+
+      final loaded = AppEnvironmentLoader.load(
+        workingDirectoryPath: nested.path,
+      );
+      expect(loaded.validate().isConfigured, isTrue);
+      expect(loaded.supabaseUrl, 'https://local-test.supabase.co');
     });
   });
 }
