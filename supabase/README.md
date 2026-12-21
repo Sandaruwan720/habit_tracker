@@ -38,3 +38,15 @@ Verify with two separate user accounts (User A and User B):
 - User A can `SELECT`, `INSERT`, `UPDATE`, and call `apply_sync_operation` only for their own `user_id` (`auth.uid()`).
 - User A cannot read, mutate, or reference User B's `profiles`, `categories`, `routines`, `habits`, `habit_logs`, `goals`, `goal_habits`, `reminders`, `achievements`, `sync_operations`, or files inside `avatars/<user_b_id>/`.
 - Unauthenticated `anon` requests to all tables and sync RPC functions are denied.
+
+## Phase 7 Edge Function (`delete-account`)
+
+Account deletion requires `auth.admin.deleteUser` and therefore runs strictly on the server inside `supabase/functions/delete-account/index.ts` using Supabase Edge Runtime's `SUPABASE_SERVICE_ROLE_KEY` secret (never placed in Flutter source code).
+
+Deploy with Supabase CLI:
+
+```bash
+supabase functions deploy delete-account
+```
+
+The Flutter Settings screen verifies the user's `"DELETE"` confirmation, invokes `delete-account` with the active bearer session, removes local SQLite/profile caches, and signs out cleanly.

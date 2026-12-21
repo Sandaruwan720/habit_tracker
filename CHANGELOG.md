@@ -2,6 +2,17 @@
 
 All notable changes to **HabitFlow** will be documented in this file.
 
+## [0.8.0-phase7] — 2026-12-21
+
+### Added
+- `workmanager` (`^0.10.10`) best-effort background sync scheduler (`BackgroundSyncService`, `@pragma('vm:entry-point') habitflowBackgroundSyncDispatcher`) for Android & iOS (`Info.plist` `UIBackgroundModes`/`BGTaskSchedulerPermittedIdentifiers`, `AppDelegate.swift` plugin registrant callback), cleanly guarded off on Windows Desktop.
+- `file_selector` (`^1.1.0`) integration for picking `habitflow_backup_v1` JSON backup files offline in Settings (`backupJsonFileReaderProvider`).
+- `AppDiagnosticsService` (`lib/core/diagnostics/app_diagnostics_service.dart`) with secret/JWT/URL/email sanitization, bounded 100-entry log buffer, global Flutter/PlatformDispatcher error handlers wired in `bootstrap.dart`, safe fallback error widget, and `DiagnosticsCard` UI with clipboard report copy.
+- `JsonBackupService` (`lib/services/export/json_backup_service.dart`) providing offline account-scoped JSON backup export and atomic transactional SQLite restore with ownership rebinding and durable outbox enqueueing.
+- Server-side `supabase/functions/delete-account/index.ts` Deno Edge Function verifying the caller JWT via `getUser()`, removing private `avatars/<userId>/*` storage objects, and calling `auth.admin.deleteUser` strictly with server-side `SUPABASE_SERVICE_ROLE_KEY`.
+- `AccountDeletionController` and `AccountDeletionCard` with explicit `"DELETE"` typed confirmation, optional pre-deletion JSON backup shortcut, failure preservation guarantees, and Settings cleanup (`SectionHeader` heading semantics, removal of placeholder module tiles).
+- Release & operational runbook (`docs/PRODUCTION_READINESS.md`), updated `supabase/README.md`, and Phase 7 test suites (`test/unit/phase7_production_readiness_test.dart`, `test/widget/phase7_production_readiness_test.dart`).
+
 ## [0.7.0-phase6] — 2026-12-19
 
 ### Added

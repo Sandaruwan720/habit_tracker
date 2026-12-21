@@ -1,3 +1,4 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:habitflow/app/providers/app_providers.dart';
@@ -18,10 +19,30 @@ import 'package:habitflow/domain/services/analytics_calculator.dart';
 import 'package:habitflow/features/authentication/presentation/controllers/auth_controller.dart';
 import 'package:habitflow/features/profile/presentation/controllers/profile_controller.dart';
 import 'package:habitflow/features/profile/presentation/widgets/user_avatar.dart';
+import 'package:habitflow/features/settings/presentation/widgets/account_deletion_card.dart';
+import 'package:habitflow/features/settings/presentation/widgets/diagnostics_card.dart';
 import 'package:habitflow/features/settings/presentation/widgets/notifications_settings_card.dart';
 import 'package:habitflow/features/settings/presentation/widgets/sync_settings_card.dart';
 import 'package:habitflow/services/export/csv_export_service.dart';
+import 'package:habitflow/services/export/json_backup_service.dart';
 import 'package:material_ui/material_ui.dart';
+
+typedef BackupJsonFileReaderFn = Future<String?> Function();
+
+/// Overridable JSON backup file reader using `file_selector` in production.
+final backupJsonFileReaderProvider = Provider<BackupJsonFileReaderFn>((ref) {
+  return () async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'HabitFlow JSON Backup', extensions: ['json']),
+      ],
+    );
+    if (file == null) {
+      return null;
+    }
+    return file.readAsString();
+  };
+});
 
 /// Phase 1 Settings screen providing account/profile management, Light/Dark/System
 /// theme switching, and environment/Supabase initialization diagnostics.
@@ -103,6 +124,82 @@ class SettingsScreen extends ConsumerWidget {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Check-in CSV export failed: $e')));
+    }
+  }
+
+  Future<void> _exportJsonBackup(BuildContext context, WidgetRef ref) async {
+    final userId = ref.read(activeUserIdProvider);
+    if (userId == null) {
+      return;
+    }
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final today = ref.read(todayLocalDateProvider);
+      final result = await ref
+          .read(jsonBackupServiceProvider)
+          .exportAccountBackup(db: db, userId: userId, todayLocalDate: today);
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              result.filePath != null
+                  ? 'Exported JSON backup (${result.totalRecords} records) to ${result.filePath}'
+                  : 'Exported ${result.filename}',
+            ),
+          ),
+        );
+    } catch (e) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('JSON backup export failed: $e')),
+        );
+    }
+  }
+
+  Future<void> _restoreJsonBackup(BuildContext context, WidgetRef ref) async {
+    final userId = ref.read(activeUserIdProvider);
+    if (userId == null) {
+      return;
+    }
+    try {
+      final rawJson = await ref.read(backupJsonFileReaderProvider)();
+      if (rawJson == null || rawJson.trim().isEmpty) {
+        return;
+      }
+      final summary = await ref
+          .read(jsonBackupServiceProvider)
+          .restoreAccountBackup(
+            db: ref.read(appDatabaseProvider),
+            userId: userId,
+            rawJson: rawJson,
+          );
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Restored ${summary.totalRestored} record(s) into local SQLite & outbox.',
+            ),
+          ),
+        );
+    } catch (e) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('JSON restore failed: $e')));
     }
   }
 
@@ -464,8 +561,8 @@ class SettingsScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.xl),
               const SectionHeader(
-                title: 'Data Export',
-                subtitle: 'Download formula-safe RFC-4180 CSV reports directly from your local SQLite store.',
+                title: 'Data Export & Backup',
+                subtitle: 'Download formula-safe RFC-4180 CSV reports or full account-scoped JSON backups and restore locally offline.',
               ),
               const SizedBox(height: AppSpacing.md),
               AppCard(
@@ -480,7 +577,7 @@ class SettingsScreen extends ConsumerWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Export Analytics & Check-in History',
+                          'Export Analytics, Check-ins & Full JSON Backup',
                           style: context.textTheme.titleSmall,
                         ),
                         const SizedBox(height: 2),
@@ -506,6 +603,20 @@ class SettingsScreen extends ConsumerWidget {
                           icon: const Icon(Icons.table_rows_outlined, size: 18),
                           label: const Text('Export Logs CSV'),
                         ),
+                        OutlinedButton.icon(
+                          onPressed: authState.user == null
+                              ? null
+                              : () => _exportJsonBackup(context, ref),
+                          icon: const Icon(Icons.backup_outlined, size: 18),
+                          label: const Text('Export JSON Backup'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: authState.user == null
+                              ? null
+                              : () => _restoreJsonBackup(context, ref),
+                          icon: const Icon(Icons.restore_outlined, size: 18),
+                          label: const Text('Restore JSON Backup'),
+                        ),
                         TextButton(
                           onPressed: () => context.go(AppRoutes.analytics),
                           child: const Text('Open Analytics'),
@@ -524,21 +635,20 @@ class SettingsScreen extends ConsumerWidget {
               NotificationsSettingsCard(userId: authState.user?.id),
               const SizedBox(height: AppSpacing.xl),
               const SectionHeader(
-                title: 'Upcoming Settings Modules',
-                subtitle:
-                    'Implemented cleanly as their backing data layers arrive.',
+                title: 'Diagnostics & Background Sync',
+                subtitle: 'Platform background execution status and secret-redacted runtime diagnostics.',
               ),
               const SizedBox(height: AppSpacing.md),
-              const AppCard(
-                child: Column(
-                  children: [
-                    _PlannedSettingTile(
-                      icon: Icons.delete_forever_outlined,
-                      title: 'Account Deletion Workflow',
-                      phase: 'Phase 7',
-                    ),
-                  ],
-                ),
+              const DiagnosticsCard(),
+              const SizedBox(height: AppSpacing.xl),
+              const SectionHeader(
+                title: 'Account Privacy & Deletion',
+                subtitle: 'Permanently erase cloud auth, private Storage avatars, and local device records.',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AccountDeletionCard(
+                userId: authState.user?.id,
+                onExportJsonBackup: () => _exportJsonBackup(context, ref),
               ),
             ],
           ),
@@ -673,34 +783,6 @@ class _LocalStorageCard extends ConsumerWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _PlannedSettingTile extends StatelessWidget {
-  const _PlannedSettingTile({
-    required this.icon,
-    required this.title,
-    required this.phase,
-  });
-
-  final IconData icon;
-  final String title;
-  final String phase;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, color: context.flowColors.textMuted),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(child: Text(title, style: context.textTheme.bodyLarge)),
-        StatusBadge(
-          label: phase,
-          icon: Icons.schedule_rounded,
-          tone: StatusTone.neutral,
-        ),
-      ],
     );
   }
 }

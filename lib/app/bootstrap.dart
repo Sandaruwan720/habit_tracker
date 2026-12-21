@@ -4,6 +4,7 @@ import 'package:habitflow/app/app.dart';
 import 'package:habitflow/app/providers/app_providers.dart';
 import 'package:habitflow/core/config/app_environment.dart';
 import 'package:habitflow/core/config/app_environment_loader.dart';
+import 'package:habitflow/core/diagnostics/app_diagnostics_service.dart';
 import 'package:habitflow/core/theme/theme_mode_provider.dart';
 import 'package:habitflow/data/local/database/app_database.dart';
 import 'package:habitflow/data/local/providers/local_database_providers.dart';
@@ -16,6 +17,7 @@ import 'package:habitflow/features/profile/data/datasources/local_profile_cache.
 import 'package:habitflow/features/profile/data/repositories/supabase_profile_repository.dart';
 import 'package:habitflow/features/profile/domain/repositories/profile_repository.dart';
 import 'package:habitflow/features/profile/presentation/controllers/profile_controller.dart';
+import 'package:habitflow/services/background/background_sync_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
@@ -26,6 +28,7 @@ Future<void> bootstrap({
   AppDatabase? databaseOverride,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppDiagnosticsService.instance.installGlobalHandlers();
 
   final preferences = await SharedPreferences.getInstance();
   final themeStore = SharedPreferencesThemeStore(preferences);
@@ -50,6 +53,10 @@ Future<void> bootstrap({
     supabaseClient = null;
     authRepository = UnconfiguredAuthRepository(supabaseState.errorMessage);
     profileRepository = UnconfiguredProfileRepository();
+  }
+
+  if (databaseOverride == null) {
+    await BackgroundSyncService().configureBestEffortSync();
   }
 
   runApp(

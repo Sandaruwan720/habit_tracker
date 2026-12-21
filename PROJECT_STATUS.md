@@ -1,8 +1,8 @@
 # HabitFlow — Project Status
 
-**Last updated:** 2026-12-19  
-**Current Phase:** Phase 6 — Goals, Reminders, and Achievements (Implemented & Verified)  
-**Next Phase:** Phase 7 — Cross-Platform Polish and Production Readiness
+**Last updated:** 2026-12-21  
+**Current Phase:** Phase 7 — Cross-Platform Polish and Production Readiness (Implemented & Verified)  
+**Next Phase:** Production Release Deployment (Cloud Migrations, Edge Function Deploy, Mobile Signing)
 
 ---
 
@@ -17,6 +17,8 @@
 | Phase 1 Cloud Schema | Applied & RLS verified (`42501` for `anon`) | `public.profiles` live in Supabase |
 | Phase 4 Cloud Schema | Migration authored (`202612190001`), ready to apply in Dashboard | Run `202612190001_phase4_sync_schema_and_rls.sql` in SQL Editor |
 | Phase 6 Cloud Schema | Migration authored (`202612190002`), ready to apply in Dashboard | Run `202612190002_phase6_achievements_sync_rpc.sql` after `202612190001` |
+| Phase 7 Edge Function | Authored (`supabase/functions/delete-account/index.ts`), ready to deploy | Uses `SUPABASE_SERVICE_ROLE_KEY` server-side only; verified JWT via `getUser()` |
+| Background Sync (`workmanager 0.10.10`) | Configured for Android & iOS; Windows guarded off | Android WorkManager + iOS `BGTaskScheduler` (`com.habitflow.habitflow.backgroundSync`); Windows uses foreground/connectivity sync |
 | Local SQLite Engine | Ready (`drift 2.36.0`, `drift_flutter 0.3.1`, `sqlite3 3.9.3`) | Schema v2, 13 tables, 5 DAOs, build hooks verified |
 | Android Toolchain | Missing SDK locally | `android/` configured; requires Android Studio/SDK to compile APK/AAB |
 | iOS Toolchain | Scaffolded only | `ios/` configured (`IPHONEOS_DEPLOYMENT_TARGET = 15.0`); requires macOS + Xcode |
@@ -59,12 +61,17 @@
   - Built pure-Dart `GoalProgressCalculator`, `RoutineTemplates` (Study, Fitness, Reading, Hydration, Mindfulness, Sleep — non-overwriting with per-habit preview), `GamificationEngine` (opt-in positive-only points, levels, meaningful badges, custom rewards), and `ReminderPlanner` + `NotificationService` (timezone-aware, quiet hours deferral, completed-today suppression, Daily Review reminder, snooze, milestone notifications).
   - Built `GoalsScreen` (`GoalEditorDialog`, multi-habit linking, lifecycle status filters, `25/50/75/100%` milestones), `RoutineTemplatesDialog`, `HabitRemindersCard`, `NotificationsSettingsCard`, `AchievementsScreen`, and `OnboardingScreen`; wired `AppRoutes.goals`, `AppRoutes.achievements`, `AppRoutes.onboarding`, and Habit Detail / Settings controls.
   - Added `goals_templates_reminders_rewards_test.dart` and `phase6_goals_templates_reminders_rewards_test.dart` verifying unit logic, account isolation, desktop flows, and overflow-free mobile (`390x844`) layouts.
-- [ ] **Phase 7 — Cross-Platform Polish and Production Readiness** *(Next)*
+- [x] **Phase 7 — Cross-Platform Polish and Production Readiness**
+  - Added `workmanager` (`0.10.10`) and `file_selector` (`1.1.0`), configured iOS `UIBackgroundModes` (`fetch`, `processing`) + `BGTaskSchedulerPermittedIdentifiers` (`com.habitflow.habitflow.backgroundSync`) in `Info.plist` and `AppDelegate.swift`, and guarded `BackgroundSyncService` behind `PlatformCapabilities.supportsWorkmanagerBackgroundSync` so Windows uses foreground/lifecycle/connectivity sync truthfully.
+  - Added `AppDiagnosticsService` (`lib/core/diagnostics/app_diagnostics_service.dart`) with secret/PII redaction, bounded 100-entry session ring buffer, global error handlers, safe widget fallback card, and `DiagnosticsCard` in Settings.
+  - Added `JsonBackupService` (`lib/services/export/json_backup_service.dart`) supporting offline `habitflow_backup_v1` JSON export and atomic transactional SQLite restore with strict account rebinding and outbox enqueueing via `file_selector`.
+  - Added permanent Account Deletion Edge Function (`supabase/functions/delete-account/index.ts`) using server-side `SUPABASE_SERVICE_ROLE_KEY`, paired with `AccountDeletionController`, multi-step `"DELETE"` verification (`AccountDeletionCard`), notification/background-sync cancellation, local SQLite wipe, and auth sign-out.
+  - Enhanced screen-reader semantics on `SectionHeader` (`Semantics(header: true)`), removed all placeholder Settings tiles, documented release operations in `docs/PRODUCTION_READINESS.md` and `supabase/README.md`, and verified Phase 7 unit & widget suites alongside release build & formatting checks.
 
 ---
 
 ## Known Issues / Pending Actions
 
-1. **Apply Phase 4 & Phase 6 Supabase SQL Migrations:** Paste and run `supabase/migrations/202612190001_phase4_sync_schema_and_rls.sql` followed by `supabase/migrations/202612190002_phase6_achievements_sync_rpc.sql` in **Supabase Dashboard → SQL Editor** so cloud sync for all 9 entities (including `achievements`) and two-user RLS are active.
+1. **Apply Phase 4 & Phase 6 Supabase SQL Migrations & Deploy `delete-account` Edge Function:** Paste and run `supabase/migrations/202612190001_phase4_sync_schema_and_rls.sql` followed by `supabase/migrations/202612190002_phase6_achievements_sync_rpc.sql` in **Supabase Dashboard → SQL Editor**, and deploy `supabase/functions/delete-account/index.ts` via Supabase CLI (`supabase functions deploy delete-account`).
 2. **Android SDK Not Installed Locally:** `flutter doctor` reported `Unable to locate Android SDK`; Android builds remain uncompiled on this machine until Android SDK is configured.
-3. **iOS Toolchain:** Requires macOS + Xcode for native iOS builds.
+3. **iOS Toolchain:** Requires macOS + Xcode for native iOS builds and `BGTaskScheduler` device testing.

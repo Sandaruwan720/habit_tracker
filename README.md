@@ -13,6 +13,7 @@ See [`HabitFlow_Flutter_Full_Project_Specification_v2.md`](HabitFlow_Flutter_Ful
 - **Cloud Backend (Phase 1 / 4):** Supabase Auth, PostgreSQL (RLS), Storage
 - **Calendar, Analytics & Export (Phase 5):** `fl_chart` trend/category visualizations, 52-week heatmap, RFC-4180 CSV export (`share_plus`)
 - **Goals, Reminders & Rewards (Phase 6):** Target-linked goals & milestones, 6 starter routine templates, `flutter_local_notifications` with quiet hours & daily review, optional positive-only achievements
+- **Production Readiness (Phase 7):** `AppDiagnosticsService` secret-redacted error reporting, full JSON backup & atomic restore (`file_selector`), best-effort `workmanager` background sync (Android/iOS), server-side `delete-account` Edge Function, and [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md)
 - **Target Platforms:** Android, iOS, Windows Desktop
 
 ## Environment Configuration
