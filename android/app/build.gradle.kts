@@ -1,13 +1,35 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Prefer Flutter's default NDK when present; fall back to an installed
+// side-by-side NDK if cmdline-tools sdkmanager cannot auto-install via `;`.
+fun resolveInstalledNdkVersion(defaultVersion: String): String {
+    val localPropsFile = rootProject.file("local.properties")
+    if (!localPropsFile.exists()) return defaultVersion
+    val localProps = Properties()
+    localPropsFile.inputStream().use { localProps.load(it) }
+    val explicit = localProps.getProperty("flutter.ndkVersion")
+    if (!explicit.isNullOrBlank()) return explicit
+    val sdkDir = localProps.getProperty("sdk.dir") ?: return defaultVersion
+    val ndkDir = File(sdkDir, "ndk")
+    if (File(ndkDir, defaultVersion).exists()) return defaultVersion
+    return ndkDir.listFiles()
+        ?.filter { it.isDirectory && File(it, "source.properties").exists() }
+        ?.map { it.name }
+        ?.maxOrNull()
+        ?: defaultVersion
+}
+
 android {
     namespace = "com.habitflow.habitflow"
     compileSdk = 37
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = resolveInstalledNdkVersion(flutter.ndkVersion)
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true

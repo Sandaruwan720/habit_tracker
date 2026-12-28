@@ -15,14 +15,14 @@
 | Windows Desktop | Ready | Visual Studio Community 2026 (18.12.1), Windows 10 SDK `10.0.26100.0` |
 | Supabase Client Config | Configured (`.env.development`, gitignored) | `SupabaseClientService.initializeIfConfigured` verified |
 | Phase 1 Cloud Schema | Applied & RLS verified (`42501` for `anon`) | `public.profiles` live in Supabase |
-| Phase 4 Cloud Schema | Migration authored (`202612190001`), ready to apply in Dashboard | Run `202612190001_phase4_sync_schema_and_rls.sql` in SQL Editor |
-| Phase 6 Cloud Schema | Migration authored (`202612190002`), ready to apply in Dashboard | Run `202612190002_phase6_achievements_sync_rpc.sql` after `202612190001` |
-| Phase 7 Edge Function | Authored (`supabase/functions/delete-account/index.ts`), ready to deploy | Uses `SUPABASE_SERVICE_ROLE_KEY` server-side only; verified JWT via `getUser()` |
+| Phase 4 Cloud Schema | Live & RLS verified (`42501` for `anon`) | `habits`, `achievements`, and `apply_sync_operation` RPC active in live Supabase |
+| Phase 6 Cloud Schema | Migration authored (`202612190002`), verify applied in Dashboard | Confirm `202612190002_phase6_achievements_sync_rpc.sql` has been run so `achievement` sync push is enabled |
+| Phase 7 Edge Function | Authored (`supabase/functions/delete-account/index.ts`), not deployed yet (`404 NOT_FOUND`) | Uses `SUPABASE_SERVICE_ROLE_KEY` server-side only; deploy via Supabase CLI/plugin |
 | Background Sync (`workmanager 0.10.10`) | Configured for Android & iOS; Windows guarded off | Android WorkManager + iOS `BGTaskScheduler` (`com.habitflow.habitflow.backgroundSync`); Windows uses foreground/connectivity sync |
 | Local SQLite Engine | Ready (`drift 2.36.0`, `drift_flutter 0.3.1`, `sqlite3 3.9.3`) | Schema v2, 13 tables, 5 DAOs, build hooks verified |
-| Android Toolchain | Missing SDK locally | `android/` configured; requires Android Studio/SDK to compile APK/AAB |
+| Android Toolchain | Ready (Android SDK 37.0, NDK `28.2.13676358`, `Pixel_8_Pro` emulator) | Built `app-release.apk` (`66.9MB`) + `app-release.aab` (`65.1MB`) and verified cold launch (`TotalTime: 1594ms`, zero fatal errors) |
 | iOS Toolchain | Scaffolded only | `ios/` configured (`IPHONEOS_DEPLOYMENT_TARGET = 15.0`); requires macOS + Xcode |
-| Supabase CLI | Not in PATH | Apply SQL migrations via Supabase Dashboard SQL Editor or CLI after install |
+| Supabase CLI | Available via `npx supabase` (not installed globally) | Or connect the official Antigravity Supabase plugin / Dashboard SQL Editor |
 
 ---
 
@@ -72,6 +72,6 @@
 
 ## Known Issues / Pending Actions
 
-1. **Apply Phase 4 & Phase 6 Supabase SQL Migrations & Deploy `delete-account` Edge Function:** Paste and run `supabase/migrations/202612190001_phase4_sync_schema_and_rls.sql` followed by `supabase/migrations/202612190002_phase6_achievements_sync_rpc.sql` in **Supabase Dashboard → SQL Editor**, and deploy `supabase/functions/delete-account/index.ts` via Supabase CLI (`supabase functions deploy delete-account`).
-2. **Android SDK Not Installed Locally:** `flutter doctor` reported `Unable to locate Android SDK`; Android builds remain uncompiled on this machine until Android SDK is configured.
+1. **Deploy `delete-account` Edge Function & Confirm Phase 6 RPC Update:** Live REST probing confirmed Phase 4 tables (`habits`, `achievements`) and `apply_sync_operation` exist with RLS active (`42501`), while `/functions/v1/delete-account` returns `404 NOT_FOUND`. Ensure `supabase/migrations/202612190002_phase6_achievements_sync_rpc.sql` is applied in **Supabase Dashboard → SQL Editor** and deploy `supabase/functions/delete-account/index.ts` via Supabase CLI (`supabase functions deploy delete-account`).
+2. **Android Play Store Release Signing:** Release APK (`66.9MB`) and AAB (`65.1MB`) compile and launch cleanly on `Pixel_8_Pro` emulator using debug signing; add an upload keystore (`android/key.properties`) before Play Store publication.
 3. **iOS Toolchain:** Requires macOS + Xcode for native iOS builds and `BGTaskScheduler` device testing.

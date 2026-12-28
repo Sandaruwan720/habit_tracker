@@ -26,6 +26,19 @@ class PlatformCapabilities {
   });
 
   factory PlatformCapabilities.detect() {
+    if (kIsWeb) {
+      final mobileBrowser =
+          defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS;
+      return PlatformCapabilities(
+        platformName: 'Web Browser',
+        isDesktop: !mobileBrowser,
+        isMobile: mobileBrowser,
+        supportsWorkmanagerBackgroundSync: false,
+        backgroundSyncNote: 'Foreground and connectivity-triggered sync while browser tab is open.',
+      );
+    }
+
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
         return const PlatformCapabilities(
