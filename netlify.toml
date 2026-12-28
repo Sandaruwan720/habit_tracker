@@ -2,6 +2,13 @@
   command = "bash netlify-build.sh"
   publish = "build/web"
 
+[build.environment]
+  # Both are public client settings, not credentials: APP_ENV is a flavor name
+  # and SUPABASE_URL ships in the web bundle. They are stored as secret variables,
+  # so matches in docs, source and tests would otherwise fail the build.
+  # Scanning stays on for every other secret variable.
+  SECRETS_SCAN_OMIT_KEYS = "APP_ENV,SUPABASE_URL"
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
