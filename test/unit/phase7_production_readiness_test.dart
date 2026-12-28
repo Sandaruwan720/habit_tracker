@@ -52,14 +52,14 @@ void main() {
       const raw =
           'Auth error for user@example.com with Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.abc.def '
           'and sb_publishable_12345_abc plus sb_secret_xyz999 at '
-          'https://pqleskvyygmigjblwgxk.supabase.co/rest/v1/habits?apikey=secret123';
+          'https://sampleprojectref.supabase.co/rest/v1/habits?apikey=secret123';
 
       final sanitized = AppDiagnosticsService.sanitize(raw);
       expect(sanitized, isNot(contains('user@example.com')));
       expect(sanitized, isNot(contains('eyJhbGci')));
       expect(sanitized, isNot(contains('sb_publishable_')));
       expect(sanitized, isNot(contains('sb_secret_')));
-      expect(sanitized, isNot(contains('pqleskvyygmigjblwgxk')));
+      expect(sanitized, isNot(contains('sampleprojectref')));
       expect(sanitized, isNot(contains('secret123')));
       expect(sanitized, contains('[EMAIL_REDACTED]'));
       expect(sanitized, contains('Bearer [REDACTED]'));
@@ -78,13 +78,13 @@ void main() {
 
       final report = diagnostics.buildSanitizedReport(
         platformName: 'Windows Desktop',
-        safeHostLabel: 'https://pqleskvyygmigjblwgxk.supabase.co',
+        safeHostLabel: 'https://sampleprojectref.supabase.co',
         databaseSchemaVersion: 2,
         backgroundSyncNote: 'Foreground only',
       );
       expect(report, contains('Database Schema Version: v2'));
       expect(report, contains('https://[PROJECT].supabase.co'));
-      expect(report, isNot(contains('pqleskvyygmigjblwgxk')));
+      expect(report, isNot(contains('sampleprojectref')));
     });
   });
 

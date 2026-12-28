@@ -2,6 +2,21 @@
   command = "bash netlify-build.sh"
   publish = "build/web"
 
+[build.environment]
+  # Public Flutter Web client build variables only (intentionally embedded in build/web/main.dart.js).
+  # Never add SUPABASE_SERVICE_ROLE_KEY or database passwords here.
+  SECRETS_SCAN_OMIT_KEYS = "APP_ENV,SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY"
+
+[[headers]]
+  for = "/sqlite3.wasm"
+  [headers.values]
+    Content-Type = "application/wasm"
+
+[[headers]]
+  for = "/drift_worker.js"
+  [headers.values]
+    Content-Type = "application/javascript; charset=utf-8"
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
